@@ -1,10 +1,12 @@
 import { useState, useMemo } from 'react';
-import { getMonthGrid, toDateString, isToday, formatMonthYear, DAY_NAMES } from '../utils/dateUtils';
+import { getMonthGrid, toDateString, isToday, DAY_NAMES } from '../utils/dateUtils';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import { habitDayStats } from '../utils/habitStats';
+import { buildBirthdayMap, birthdayLabel } from '../utils/birthdays';
 import TodoPanel from './TodoPanel';
+import MonthPicker from './MonthPicker';
 
 const TYPE_COLOR = {
   todo:      'chip--purple',
@@ -198,11 +200,26 @@ function DeadlineChip({ entry, onProjectClick, onItemClick }) {
   );
 }
 
+// 🎂 생일 칩 — 해마다 같은 날에 뜬다. 누르면 생일 창이 열린다(완료 체크는 없다).
+// 주간뷰도 같은 칩을 쓴다.
+export function BirthdayChip({ birthday, onClick }) {
+  return (
+    <div
+      className="chip chip--birthday"
+      onClick={(e) => { e.stopPropagation(); onClick?.(birthday); }}
+      title={`${birthday.name} 생일 (${birthdayLabel(birthday)})`}
+    >
+      <span className="chip-check" style={{ opacity: 1 }} aria-hidden="true">🎂</span>
+      <span className="chip-title">{birthday.name}</span>
+    </div>
+  );
+}
+
 // 습관을 실제로 쓰기 시작한 날(사용자 지정). 그 전은 안 쓰던 기간이라 전부 0% 로 붉게 찍혀서 달성률을 비운다.
 // 체크 기록으로 시작일을 추정해 봤지만 사용자가 원한 날과 안 맞아서 날짜로 못 박았다.
 const HABIT_PCT_START = '2026-10-12';
 
-export default function CalendarView({ currentMonth, setCurrentMonth, items = [], getItemsForDate, onItemClick, onDayClick, onDateNumClick, reflectionDates, onToggle, filterType, projects = [], onProjectClick, getGoogleEventsForDate, onToggleGoogleEvent, onMoveItem, habits = [], todoPanel }) {
+export default function CalendarView({ currentMonth, setCurrentMonth, items = [], getItemsForDate, onItemClick, onDayClick, onDateNumClick, reflectionDates, onToggle, filterType, projects = [], onProjectClick, getGoogleEventsForDate, onToggleGoogleEvent, onMoveItem, habits = [], todoPanel, birthdays = [], onOpenBirthdays }) {
   const [expanded, setExpanded] = useState({});
   // '한 일 모두 보이기' — 켜면 어느 칸도 끝낸 할일을 '✓N'으로 접지 않는다. 기기별로 기억(localStorage)
   const [showAllDone, setShowAllDone] = useState(() => {
@@ -245,6 +262,11 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
   const VISIBLE_MAX = 3;
 
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
+  // 격자는 앞뒤 달 날짜까지 보여서 12월·1월 화면은 두 해에 걸친다
+  const birthdayMap = useMemo(
+    () => buildBirthdayMap(birthdays, grid.map(g => g.date.getFullYear())),
+    [birthdays, grid],
+  );
 
   // 막대가 그 주의 모든 칸에서 **같은 높이**에 있어야 이어져 보인다.
   // 그래서 주(week)마다 줄(lane)을 배정하고, 그 줄이 비는 칸에는 같은 높이의 빈 자리를 넣는다.
@@ -302,7 +324,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
       <div className="cal-nav">
         <button className="nav-btn" onClick={prevMonth} aria-label="이전 달">‹</button>
         <div className="cal-title-group">
-          <h2 className="cal-title">{formatMonthYear(currentMonth)}</h2>
+          <MonthPicker value={currentMonth} onChange={setCurrentMonth} />
           {!isCurrentMonth && <button className="today-btn" onClick={goToday}>오늘</button>}
 
           {/* 노션 페이지 — 한 번 누르면 바로 새 탭으로 열린다 (a 태그라 중간 단계가 없다) */}
@@ -330,6 +352,11 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
             </span>
           ) : (
             <button className="cal-notion" onClick={() => setEditingNotion(true)}>🔗 노션 연결</button>
+          )}
+          {onOpenBirthdays && (
+            <button className="cal-notion" onClick={onOpenBirthdays} aria-label="생일 관리">
+              🎂<span className="cal-done-toggle-long"> 생일</span>
+            </button>
           )}
           {/* 휴대폰은 제목 줄이 좁아 '한 일'을 뺀 짧은 글자로 */}
           <button className="today-btn cal-done-toggle" onClick={toggleShowAllDone} aria-label={showAllDone ? '한 일 모두 접기' : '한 일 모두 보이기'}>
@@ -389,7 +416,10 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
           // 끝낸 칩이 칸 자리를 먹으면 남은 할 일이 '+N개 더보기'에 묻힌다 — PC 도 칸당 칩 수가 정해져 있어 같이 접는다.
           // 끝낸 🟢일정·구글 일정·마감 칩은 접지 않는다 — 일정은 '언제 뭐가 있었나'라 그대로 보여야 한다.
           // 오늘·앞날인데 다 끝낸 칸은 전부 보인다.
+          // 생일은 그 날의 '무슨 날인지'라 맨 위에. 종류 필터가 걸려 있으면 마감 칩처럼 숨긴다.
+          const dayBirthdays = filterType ? [] : (birthdayMap[ds] ?? []);
           const openRows = [
+            ...dayBirthdays.map(b => ({ kind: 'birthday', data: b })),
             ...deadlines.filter(d => !d.done).map(d => ({ kind: 'deadline', data: d })),
             ...combined.filter(entry => !entry.done),
           ];
@@ -472,7 +502,9 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
                   : <div key={`lane-${i}`} className="chip chip--span chip--span-gap" aria-hidden="true">&nbsp;</div>
                 ))}
                 {visibleRows.map(entry => (
-                  entry.kind === 'deadline'
+                  entry.kind === 'birthday'
+                    ? <BirthdayChip key={`bd-${entry.data.id}`} birthday={entry.data} onClick={onOpenBirthdays} />
+                    : entry.kind === 'deadline'
                     ? <DeadlineChip
                         key={entry.data.key}
                         entry={entry.data}

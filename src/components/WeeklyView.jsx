@@ -7,7 +7,8 @@ import {
 } from '../utils/dateUtils';
 import { habitAppliesToDate, habitChipLabel } from '../utils/habitStats';
 import { isWeekBar, isSpanTodo, weekBarEnd } from '../hooks/useItems';
-import { SpanChip } from './CalendarView';
+import { SpanChip, BirthdayChip } from './CalendarView';
+import { buildBirthdayMap } from '../utils/birthdays';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import TodoPanel from './TodoPanel';
@@ -252,6 +253,7 @@ export default function WeeklyView({
   habits, onToggleHabit, projects, onProjectClick,
   todoPanel,
   getGoogleEventsForDate, onToggleGoogleEvent,
+  birthdays = [], onOpenBirthdays,
 }) {
   const [dragOverCell, setDragOverCell] = useState(null);
   const [dragItemType, setDragItemType] = useState(null);
@@ -295,6 +297,11 @@ export default function WeeklyView({
     return laneOf;
   }, [items, projectSpans, filterType, weekFirst, weekLast]);
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
+  // 🎂 생일 — 전체 행 맨 앞에. 종류 필터가 걸려 있으면 숨긴다 (월간 달력과 같은 규칙)
+  const birthdayMap = useMemo(
+    () => (filterType ? {} : buildBirthdayMap(birthdays, [Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))])),
+    [birthdays, filterType, weekFirst, weekLast],
+  );
 
   const prevWeek = () => { const d = new Date(currentWeek); d.setDate(d.getDate() - 7); setCurrentWeek(d); };
   const nextWeek = () => { const d = new Date(currentWeek); d.setDate(d.getDate() + 7); setCurrentWeek(d); };
@@ -401,6 +408,10 @@ export default function WeeklyView({
               onDragStart={() => setDragItemType('allday')} />
           : <div key={`lane-${lane}`} className="chip chip--span chip--span-gap" aria-hidden="true">&nbsp;</div>
         )}
+
+        {slotKey === 'all' && (birthdayMap[ds] ?? []).map(b => (
+          <BirthdayChip key={`bd-${b.id}`} birthday={b} onClick={onOpenBirthdays} />
+        ))}
 
         {/* 마감일 칩 (전체 행만). 막대로 그린 할일은 막대 끝이 곧 마감일이라 📕 칩을 또 찍지 않는다 */}
         {slotKey === 'all' && (deadlineMap[ds] ?? [])
@@ -601,6 +612,7 @@ export default function WeeklyView({
           const ds = toDateString(day);
           const today = isToday(day);
           const dayDeadlines = deadlineMap[ds] ?? [];
+          const dayBirthdays = birthdayMap[ds] ?? [];
           const googleEvents = getGoogleEventsForDate?.(ds) ?? [];
           const googleAllDay = googleEvents.filter(e => e.allDay);
           const allRow = getItemsForCell(ds, 'all').filter(it => !filterType || it.type === filterType);
@@ -620,7 +632,7 @@ export default function WeeklyView({
             slotGoogle: googleEvents.filter(e => !e.allDay && getTimeSlotFromTime(e.time) === slot.key),
           }));
           const dayHabits = habits?.filter(h => habitAppliesToDate(h, ds)) ?? [];
-          const hasAll = dayDeadlines.length > 0 || allRow.length > 0 || googleAllDay.length > 0;
+          const hasAll = dayBirthdays.length > 0 || dayDeadlines.length > 0 || allRow.length > 0 || googleAllDay.length > 0;
           const isEmpty = !hasAll && !dayHabits.length
             && slotRows.every(r => !r.slotItems.length && !r.slotGoogle.length);
 
@@ -645,6 +657,9 @@ export default function WeeklyView({
                     <div className="agenda-row">
                       <span className="agenda-slot">전체</span>
                       <div className="agenda-chips">
+                        {dayBirthdays.map(b => (
+                          <BirthdayChip key={`bd-${b.id}`} birthday={b} onClick={onOpenBirthdays} />
+                        ))}
                         {dayDeadlines.map(entry => (
                           <div
                             key={entry.key}

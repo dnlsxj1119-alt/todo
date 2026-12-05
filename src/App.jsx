@@ -23,6 +23,7 @@ import { useProjects } from './hooks/useProjects';
 import { useHabits } from './hooks/useHabits';
 import { useMonthlyGoals } from './hooks/useMonthlyGoals';
 import { useGoals } from './hooks/useGoals';
+import { useBirthdays } from './hooks/useBirthdays';
 import { useDailyReflections } from './hooks/useDailyReflections';
 import { getWeekStart, toDateString, getMonthKey, addDays } from './utils/dateUtils';
 import { readStored, writeStored } from './utils/safeStorage';
@@ -39,6 +40,7 @@ import DailyReflectionView from './components/DailyReflectionView';
 // 그대로 둬서, 다시 필요하면 nav 버튼·useInterviewChecklist·렌더 분기만 되살리면 된다
 import ReflectionEditorModal from './components/ReflectionEditorModal';
 import ItemModal from './components/ItemModal';
+import BirthdayModal from './components/BirthdayModal';
 import './App.css';
 
 // '매우중요'는 중요도로 대체돼 필터에서 뺐다.
@@ -72,6 +74,7 @@ export default function App() {
   const [filterType, setFilterType] = useState(null);
   const [modal, setModal] = useState(null);
   const [projectModal, setProjectModal] = useState(null);
+  const [birthdayModalOpen, setBirthdayModalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => readStored('sidebarCollapsed') === '1'
   );
@@ -135,6 +138,9 @@ export default function App() {
   const { habits, archivedHabits, addHabit, updateHabit, deleteHabit, toggleHabitDate, reorderHabits, archiveHabit, restoreHabit, pauseHabit, resumeHabit } = useHabits(userId);
   const { getForMonth: getMonthlyGoal, updateNotes: updateGoalNotes, addItem: addGoalItem, toggleItem: toggleGoalItem, deleteItem: deleteGoalItem, editItem: editGoalItem, reorderItems: reorderGoalItems } = useMonthlyGoals(userId);
   const { goals, ready: goalsReady, addGoal, updateGoal, deleteGoal, setGoalDone } = useGoals(userId);
+  const { birthdays, ready: birthdaysReady, addBirthdays, updateBirthday, deleteBirthday } = useBirthdays(userId);
+  const openBirthdays = useCallback(() => setBirthdayModalOpen(true), []);
+  const closeBirthdays = useCallback(() => setBirthdayModalOpen(false), []);
 
   // 목표에서 바로 할일을 만들어 오늘 계획으로 꽂는다 ('적어두고 끝'을 막는 동작).
   // 연결한 프로젝트가 있으면 그 카테고리로 넣어, 완료하면 목표의 '쌓인 것'에 그대로 잡힌다.
@@ -438,6 +444,8 @@ export default function App() {
             onMoveItem={moveItemTo}
             habits={habits}
             todoPanel={todoPanel}
+            birthdays={birthdays}
+            onOpenBirthdays={openBirthdays}
           />
         ) : activeTab === 'week' ? (
           <WeeklyView
@@ -457,6 +465,8 @@ export default function App() {
             todoPanel={todoPanel}
             getGoogleEventsForDate={getGoogleEventsForDate}
             onToggleGoogleEvent={toggleGoogleEventDone}
+            birthdays={birthdays}
+            onOpenBirthdays={openBirthdays}
           />
         ) : activeTab === 'list' ? (
           <ListView
@@ -567,6 +577,17 @@ export default function App() {
           }}
           onDelete={(id) => { deleteProject(id); setProjectModal(null); }}
           onClose={() => setProjectModal(null)}
+        />
+      )}
+
+      {birthdayModalOpen && (
+        <BirthdayModal
+          birthdays={birthdays}
+          ready={birthdaysReady}
+          onAdd={addBirthdays}
+          onUpdate={updateBirthday}
+          onDelete={deleteBirthday}
+          onClose={closeBirthdays}
         />
       )}
 

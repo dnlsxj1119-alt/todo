@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { getMonthWeekRanges, toDateString, formatMonthYear } from '../utils/dateUtils';
+import { getMonthWeekRanges, toDateString } from '../utils/dateUtils';
+import MonthPicker from './MonthPicker';
 import { readStored, writeStored } from '../utils/safeStorage';
 
 const COL_COUNT = 3;
@@ -363,7 +364,7 @@ export default function MonthlyGoalsView({ currentMonth, setCurrentMonth, goal, 
       <div className="cal-nav">
         <button className="nav-btn" onClick={prevMonth} aria-label="이전 달">‹</button>
         <div className="cal-title-group">
-          <h2 className="cal-title">{formatMonthYear(currentMonth)} 목표</h2>
+          <MonthPicker value={currentMonth} onChange={setCurrentMonth} suffix=" 목표" />
           {!isCurrentMonth && <button className="today-btn" onClick={goToday}>오늘</button>}
         </div>
         <button className="nav-btn" onClick={nextMonth} aria-label="다음 달">›</button>

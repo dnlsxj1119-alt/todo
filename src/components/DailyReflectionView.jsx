@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { getMonthGrid, toDateString, isToday, formatMonthYear, DAY_NAMES } from '../utils/dateUtils';
+import { getMonthGrid, toDateString, isToday, DAY_NAMES } from '../utils/dateUtils';
+import MonthPicker from './MonthPicker';
 
 export default function DailyReflectionView({ currentMonth, setCurrentMonth, getReflection, weekStats, onOpenDate }) {
   const year = currentMonth.getFullYear();
@@ -19,7 +20,7 @@ export default function DailyReflectionView({ currentMonth, setCurrentMonth, get
       <div className="cal-nav">
         <button className="nav-btn" onClick={prevMonth} aria-label="이전 달">‹</button>
         <div className="cal-title-group">
-          <h2 className="cal-title">{formatMonthYear(currentMonth)} 회고</h2>
+          <MonthPicker value={currentMonth} onChange={setCurrentMonth} suffix=" 회고" />
           {!isCurrentMonth && <button className="today-btn" onClick={goToday}>오늘</button>}
         </div>
         <button className="nav-btn" onClick={nextMonth} aria-label="다음 달">›</button>

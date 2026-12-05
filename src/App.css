@@ -3164,3 +3164,87 @@ input, textarea, select { font-family: inherit; }
   .iv-item:hover .iv-actions { opacity: 0; }
   .iv-item--open .iv-actions { opacity: 1; }
 }
+
+
+/* ===================== 🎂 생일 ===================== */
+.chip--birthday { background: #FDF2F8; color: #BE185D; border: 1px solid #F9A8D4; font-weight: 600; }
+
+.bd-notice {
+  font-size: 12.5px; line-height: 1.6; color: #92400E;
+  background: #FFFBEB; border: 1px solid #FCD34D; border-radius: var(--radius-sm); padding: 10px 12px;
+}
+.bd-notice code { font-size: 11.5px; word-break: break-all; }
+.bd-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bd-form .bd-name { flex: 1 1 120px; min-width: 0; width: auto; }
+.bd-form .bd-num { width: 74px; flex: none; padding: 9px 6px; }
+.bd-lunar {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  font-size: 12.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; white-space: nowrap;
+}
+.bd-submit { flex: none; }
+.bd-error { font-size: 12px; color: #B91C1C; line-height: 1.5; word-break: break-all; }
+.bd-bulk-toggle { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); padding: 4px 0; }
+.bd-bulk-toggle:hover { color: var(--text-primary); }
+.bd-bulk { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; align-items: flex-start; }
+.bd-empty { font-size: 13px; color: var(--text-muted); text-align: center; padding: 14px 0 4px; }
+.bd-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.bd-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 4px; border-bottom: 1px solid var(--border); font-size: 13.5px;
+}
+.bd-row--today { background: #FDF2F8; }
+.bd-row--editing { background: var(--bg); }
+.bd-row-name { flex: 1 1 0; min-width: 0; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-row-date { flex: none; font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; }
+.bd-row-solar { color: var(--text-muted); }
+.bd-row-dday { flex: none; min-width: 48px; text-align: right; font-size: 12px; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+.bd-row-dday--soon { color: #BE185D; }
+.bd-row-btn { flex: none; font-size: 12px; color: var(--text-muted); padding: 4px 6px; border-radius: 5px; }
+.bd-row-btn:hover { color: var(--text-primary); background: var(--bg); }
+@media (hover: none) {
+  .bd-row-btn { min-width: 32px; min-height: 32px; }
+  .bd-bulk-toggle { min-height: 32px; }
+}
+
+/* ===================== 달 바로가기 (제목을 누르면 뜨는 연도+12달) ===================== */
+.month-picker { position: relative; display: inline-flex; }
+.month-picker-title {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; margin: -2px -6px; border-radius: var(--radius-sm);
+  transition: background var(--transition);
+}
+.month-picker-title:hover { background: var(--bg); }
+.month-picker-title .cal-title { white-space: nowrap; }
+.month-picker-caret { font-size: 11px; color: var(--text-muted); }
+.month-picker-pop {
+  position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  z-index: 60; width: 232px; padding: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+}
+.month-picker-year {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 14px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;
+}
+.month-picker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.month-picker-cell {
+  padding: 9px 0; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+  border-radius: var(--radius-sm); border: 1px solid transparent;
+  transition: background var(--transition), color var(--transition);
+}
+.month-picker-cell:hover { background: var(--purple-light); color: var(--purple-dark); }
+.month-picker-cell--now { border-color: var(--purple-mid); }
+.month-picker-cell--sel, .month-picker-cell--sel:hover { background: var(--purple-mid); color: #fff; }
+@media (max-width: 600px) {
+  /* 제목이 화면 왼쪽에 붙어 있어 가운데 정렬하면 창이 화면 밖으로 나간다 */
+  .month-picker-pop { left: 0; transform: none; }
+}
+@media (hover: none) {
+  .month-picker-cell { padding: 12px 0; }
+}
+@media (max-width: 600px) {
+  /* 🎂 버튼이 늘어 제목 줄이 화면 폭을 넘었다('오늘'이 세로로 꺾이고 › 가 밀려 나감) → 간격을 줄이고, 그래도 넘치면 두 줄로 */
+  .cal-title-group { gap: 6px; flex-wrap: wrap; justify-content: center; min-width: 0; }
+  .today-btn { white-space: nowrap; }
+  .month-picker-caret { display: none; }
+}
