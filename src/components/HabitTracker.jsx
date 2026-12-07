@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
-import { getWeekDays, toDateString, isToday, formatWeekRange, getWeekStart, DAY_NAMES_WEEK, addDays } from '../utils/dateUtils';
+import { getWeekDays, toDateString, isToday, formatWeekRange, formatMonthYear, getWeekStart, DAY_NAMES_WEEK, addDays } from '../utils/dateUtils';
 import { habitAppliesToDate, isHabitPausedOn, isWeeklyHabit, habitWeekStats } from '../utils/habitStats';
+import { readStored, writeStored } from '../utils/safeStorage';
+import HabitMonthView from './HabitMonthView';
+
+// 주간 표 / 월간 달력 중 마지막에 보던 쪽을 기억한다
+const VIEW_KEY = 'habitViewMode';
 
 const FREQ_LABELS = { daily: '매일', weekday: '평일', weekend: '주말', weekly: '주 N회' };
 // 배지용: 주 N회는 실제 횟수로 ('주 3회')
@@ -204,6 +209,11 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
   const [showArchive, setShowArchive] = useState(false);
   const [editHabit, setEditHabit] = useState(null);
   const [currentWeek, setCurrentWeek] = useState(() => getWeekStart(new Date()));
+  const [view, setView] = useState(() => (readStored(VIEW_KEY) === 'month' ? 'month' : 'week'));
+  const [currentMonth, setCurrentMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const pickView = (v) => { setView(v); writeStored(VIEW_KEY, v); };
+  const shiftMonth = (n) => setCurrentMonth(m => new Date(m.getFullYear(), m.getMonth() + n, 1));
+  const goThisMonth = () => { const d = new Date(); setCurrentMonth(new Date(d.getFullYear(), d.getMonth(), 1)); };
   const [dragId, setDragId] = useState(null);
   const [dragOverId, setDragOverId] = useState(null);
 
@@ -241,7 +251,13 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
           <h2 className="proj-header-title">습관 트래커</h2>
           <p className="proj-header-sub">매일의 루틴을 관리하고 추적하세요</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <div className="seg habit-view-seg" role="group" aria-label="보기">
+            {[['week', '주간'], ['month', '월간']].map(([v, l]) => (
+              <button key={v} type="button" className={`seg-btn ${view === v ? 'seg-btn--on' : ''}`}
+                aria-pressed={view === v} onClick={() => pickView(v)}>{l}</button>
+            ))}
+          </div>
           <button className="btn btn--ghost" onClick={() => setShowArchive(true)}>
             보관함{archivedHabits.length > 0 ? ` (${archivedHabits.length})` : ''}
           </button>
@@ -249,15 +265,29 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
         </div>
       </div>
 
-      {/* Week nav */}
+      {/* Week / month nav */}
       <div className="cal-nav" style={{ marginBottom: 16 }}>
-        <button className="nav-btn" onClick={prevWeek}>‹</button>
+        <button className="nav-btn" onClick={view === 'month' ? () => shiftMonth(-1) : prevWeek}>‹</button>
         <div className="cal-title-group">
-          <span className="cal-title" style={{ fontSize: 16 }}>{formatWeekRange(currentWeek)}</span>
-          <button className="today-btn" onClick={goThisWeek}>이번 주</button>
+          <span className="cal-title" style={{ fontSize: 16 }}>
+            {view === 'month' ? formatMonthYear(currentMonth) : formatWeekRange(currentWeek)}
+          </span>
+          {view === 'month'
+            ? <button className="today-btn" onClick={goThisMonth}>이번 달</button>
+            : <button className="today-btn" onClick={goThisWeek}>이번 주</button>}
         </div>
-        <button className="nav-btn" onClick={nextWeek}>›</button>
+        <button className="nav-btn" onClick={view === 'month' ? () => shiftMonth(1) : nextWeek}>›</button>
       </div>
+
+      {habits.length > 0 && view === 'month' && (
+        <HabitMonthView
+          habits={habits}
+          month={currentMonth}
+          freqLabel={freqLabel}
+          onToggle={onToggle}
+          onEdit={(habit) => { setEditHabit(habit); setShowModal(true); }}
+        />
+      )}
 
       {habits.length === 0 ? (
         <div className="proj-empty">
@@ -265,7 +295,7 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
           <div className="empty-text">아직 습관이 없습니다</div>
           <button className="btn btn--primary" onClick={() => { setEditHabit(null); setShowModal(true); }}>첫 습관 만들기</button>
         </div>
-      ) : (
+      ) : view === 'month' ? null : (
         <div className="habit-table habit-table--desktop">
           {/* Header */}
           <div className="habit-row habit-row--header">
@@ -343,7 +373,7 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
         </div>
       )}
 
-      {habits.length > 0 && (
+      {habits.length > 0 && view === 'week' && (
         <div className="habit-table-mobile-wrap">
           <div className="habit-table habit-table--mobile">
             {/* Header: habit columns */}
