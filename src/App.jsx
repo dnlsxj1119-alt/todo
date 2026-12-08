@@ -61,9 +61,19 @@ function SidebarToggleIcon() {
   );
 }
 
+const ACTIVE_TAB_KEY = 'activeTab';
+const TAB_KEYS = ['calendar', 'week', 'list', 'habits', 'goals', 'reflection'];
+
 export default function App() {
   const { user, loading: authLoading, signInWithGoogle, signInWithEmail, signUpWithEmail, signOut } = useAuth();
-  const [activeTab, setActiveTab] = useState('calendar');
+  // 마지막에 보던 탭을 기억한다 — 새로고침할 때마다 월간 달력으로 돌아가서,
+  // 습관·목록을 보다가 새로고침하면 매번 다시 찾아 들어가야 했다 (사용자 요청).
+  // 꺼 둔 탭(면접 준비 등)의 옛 값이 남아 있으면 빈 화면이 되므로 지금 있는 탭만 받는다.
+  const [activeTab, setActiveTab] = useState(() => {
+    const saved = readStored(ACTIVE_TAB_KEY);
+    return TAB_KEYS.includes(saved) ? saved : 'calendar';
+  });
+  useEffect(() => { writeStored(ACTIVE_TAB_KEY, activeTab); }, [activeTab]);
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [currentWeek, setCurrentWeek] = useState(() => getWeekStart(new Date()));
   const [goalsMonth, setGoalsMonth] = useState(() => new Date());
