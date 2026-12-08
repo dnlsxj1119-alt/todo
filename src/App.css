@@ -1825,7 +1825,12 @@ input, textarea, select { font-family: inherit; }
 .habit-view-seg .seg-btn { flex: none; padding: 7px 14px; font-size: 13px; font-weight: 600;
   background: var(--surface); color: var(--text-secondary); cursor: pointer; }
 .habit-view-seg .seg-btn--on { color: #fff; background: var(--accent); }
-.hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+/* 월간은 화면 폭을 다 쓴다(주간 표는 836px 로 묶여 있다) — 넓은 모니터에서 카드 3장만 들어가고 오른쪽이 비었다.
+   한 줄에 **최대 4장**: 칸의 최소 폭을 '4등분한 폭' 이상으로 잡아 5칸째가 생기지 않게 하고,
+   좁아지면 250px 기준으로 3 → 2 → 1장으로 줄어든다. 아주 넓은 화면에선 날짜 동그라미가 너무 커져서 1400px 에서 멈춘다. */
+.habit-view--month { padding-right: max(32px, calc(100% - 1432px)); }
+.hm-grid { display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(max(250px, calc((100% - 42px) / 4)), 1fr)); }
 .hm-card {
   background: var(--surface);
   border: 1px solid var(--border);
