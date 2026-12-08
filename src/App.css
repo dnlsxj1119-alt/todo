@@ -1681,12 +1681,14 @@ input, textarea, select { font-family: inherit; }
 /* ===================== Habit Tracker View ===================== */
 /* 부모(.main-content)가 overflow: hidden 이라 이 화면이 스스로 스크롤해야 한다.
    주간 표는 짧아서 티가 안 났는데, 월간 달력은 카드가 아래로 길어져 아래쪽 습관을 볼 수 없었다.
-   스크롤바가 화면 오른쪽 끝에 붙도록 폭은 다 쓰고, 내용 폭(836px)은 오른쪽 여백으로 제한한다. */
+   스크롤바가 화면 오른쪽 끝에 붙도록 폭은 다 쓰고, 내용 폭(1400px)은 오른쪽 여백으로 제한한다.
+   주간·월간이 **같은 폭**이다 — 한때 주간만 836px 로 묶었더니 보기를 바꿀 때마다 머리글 폭이 달라져
+   `주간 | 월간` 버튼이 다른 자리로 옮겨 가서, 같은 자리에서 번갈아 누를 수가 없었다. */
 .habit-view {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px max(32px, calc(100% - 868px)) 48px 32px;
+  padding: 28px max(32px, calc(100% - 1432px)) 48px 32px;
 }
 
 .habit-table {
@@ -1825,10 +1827,9 @@ input, textarea, select { font-family: inherit; }
 .habit-view-seg .seg-btn { flex: none; padding: 7px 14px; font-size: 13px; font-weight: 600;
   background: var(--surface); color: var(--text-secondary); cursor: pointer; }
 .habit-view-seg .seg-btn--on { color: #fff; background: var(--accent); }
-/* 월간은 화면 폭을 다 쓴다(주간 표는 836px 로 묶여 있다) — 넓은 모니터에서 카드 3장만 들어가고 오른쪽이 비었다.
+/* 화면 폭을 다 쓴다 — 836px 로 묶여 있을 땐 넓은 모니터에서 카드 3장만 들어가고 오른쪽이 비었다.
    한 줄에 **최대 4장**: 칸의 최소 폭을 '4등분한 폭' 이상으로 잡아 5칸째가 생기지 않게 하고,
    좁아지면 250px 기준으로 3 → 2 → 1장으로 줄어든다. 아주 넓은 화면에선 날짜 동그라미가 너무 커져서 1400px 에서 멈춘다. */
-.habit-view--month { padding-right: max(32px, calc(100% - 1432px)); }
 .hm-grid { display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fill, minmax(max(250px, calc((100% - 42px) / 4)), 1fr)); }
 .hm-card {

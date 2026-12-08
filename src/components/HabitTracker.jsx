@@ -245,7 +245,7 @@ export default function HabitTracker({ habits, archivedHabits = [], onAdd, onUpd
   const handleDragEnd = () => { setDragId(null); setDragOverId(null); };
 
   return (
-    <div className={`habit-view ${view === 'month' ? 'habit-view--month' : ''}`}>
+    <div className="habit-view">
       <div className="proj-header">
         <div>
           <h2 className="proj-header-title">습관 트래커</h2>
