@@ -52,9 +52,14 @@ function lunarTable(year) {
   return table;
 }
 
+// 음력 월/일이 그 해(양력)에 오는 날짜들 — 명절 계산(utils/holidays.js)에서도 쓴다
+export function lunarDatesInYear(year, month, day) {
+  return lunarTable(year).get(`${month}-${day}`) ?? [];
+}
+
 // 그 해(양력)에 이 생일이 오는 날짜들. 음력은 한 해에 0번이나 2번 올 수도 있다(음력 11~12월).
 export function birthdayDatesInYear(b, year) {
-  if (b.lunar) return lunarTable(year).get(`${b.month}-${b.day}`) ?? [];
+  if (b.lunar) return lunarDatesInYear(year, b.month, b.day);
   // 2월 29일생은 평년엔 28일에
   const last = new Date(year, b.month, 0).getDate();
   return [dsOf(year, b.month, Math.min(b.day, last))];

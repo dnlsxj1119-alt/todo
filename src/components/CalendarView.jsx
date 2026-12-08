@@ -5,6 +5,7 @@ import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import { habitDayStats } from '../utils/habitStats';
 import { buildBirthdayMap, birthdayLabel } from '../utils/birthdays';
+import { buildHolidayMap, holidayLabel } from '../utils/holidays';
 import TodoPanel from './TodoPanel';
 import MonthPicker from './MonthPicker';
 
@@ -263,6 +264,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
 
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
   // 격자는 앞뒤 달 날짜까지 보여서 12월·1월 화면은 두 해에 걸친다
+  const holidayMap = useMemo(() => buildHolidayMap(grid.map(g => g.date.getFullYear())), [grid]);
   const birthdayMap = useMemo(
     () => buildBirthdayMap(birthdays, grid.map(g => g.date.getFullYear())),
     [birthdays, grid],
@@ -444,6 +446,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
           const mobileDone = showDone ? 0 : doneTodoRows.length;
           const canCollapse = totalCount > VISIBLE_MAX || doneTodoRows.length > 0;
           const dow = date.getDay();
+          const holiday = holidayLabel(holidayMap[ds]);
 
           // 습관 달성률 — HABIT_PCT_START 부터 오늘까지만 (앞날은 잴 게 없다). 해당 습관이 없는 날도 비운다.
           // 달력을 볼 때마다 한 달 흐름이 보이게 날짜 옆에 작게. 100% 는 초록, 0% 는 붉게.
@@ -455,7 +458,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
           return (
             <div
               key={ds}
-              className={`cal-cell ${!isCurrentMonth ? 'cal-cell--other' : ''} ${today ? 'cal-cell--today' : ''} ${dow === 0 ? 'cal-cell--sun' : dow === 6 ? 'cal-cell--sat' : ''} ${isDragOver ? 'cal-cell--drag-over' : ''}`}
+              className={`cal-cell ${!isCurrentMonth ? 'cal-cell--other' : ''} ${today ? 'cal-cell--today' : ''} ${dow === 0 || holiday ? 'cal-cell--sun' : dow === 6 ? 'cal-cell--sat' : ''} ${isDragOver ? 'cal-cell--drag-over' : ''}`}
               onClick={() => onDayClick(ds)}
               onDragOver={onMoveItem ? (e) => {
                 // 앱 항목을 끌고 있는 경우에만 드롭을 허용한다 (외부 드래그는 무시)
@@ -481,6 +484,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
                 >
                   {date.getDate()}
                 </span>
+                {holiday && <span className="cal-holiday" title={holiday}>{holiday}</span>}
                 {habitPct != null && (
                   <span
                     className={`cal-habit-pct ${habitPct === 100 ? 'cal-habit-pct--full' : habitPct === 0 ? 'cal-habit-pct--zero' : ''}`}

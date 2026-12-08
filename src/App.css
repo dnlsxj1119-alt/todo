@@ -3302,3 +3302,23 @@ input, textarea, select { font-family: inherit; }
   .today-btn { white-space: nowrap; }
   .month-picker-caret { display: none; }
 }
+
+/* 🇰🇷 빨간날 — 공휴일 이름. 날짜 숫자 색은 일요일(.cal-cell--sun / .sun)과 같은 빨강을 쓴다 */
+.cal-holiday {
+  font-size: 9.5px; font-weight: 600; color: #E5534B; line-height: 1; margin-bottom: 3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;
+}
+.cal-cell-head { min-width: 0; }
+.wg-day-header--red .wg-day-name,
+.wg-day-header--red .wg-day-num { color: #E5534B; }
+.wg-day-header--sat .wg-day-name,
+.wg-day-header--sat .wg-day-num { color: var(--blue-mid); }
+.wg-holiday {
+  display: block; margin-top: 2px; font-size: 10px; font-weight: 600; color: #E5534B;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.agenda-dnum--red { color: #E5534B; }
+.agenda-holiday { font-size: 12px; font-weight: 600; color: #E5534B; }
+@media (max-width: 600px) {
+  .cal-holiday { font-size: 8px; margin-bottom: 2px; }
+}

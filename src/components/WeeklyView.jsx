@@ -9,6 +9,7 @@ import { habitAppliesToDate, habitChipLabel } from '../utils/habitStats';
 import { isWeekBar, isSpanTodo, weekBarEnd } from '../hooks/useItems';
 import { SpanChip, BirthdayChip } from './CalendarView';
 import { buildBirthdayMap } from '../utils/birthdays';
+import { buildHolidayMap, holidayLabel } from '../utils/holidays';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import TodoPanel from './TodoPanel';
@@ -298,6 +299,10 @@ export default function WeeklyView({
   }, [items, projectSpans, filterType, weekFirst, weekLast]);
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
   // 🎂 생일 — 전체 행 맨 앞에. 종류 필터가 걸려 있으면 숨긴다 (월간 달력과 같은 규칙)
+  const holidayMap = useMemo(
+    () => buildHolidayMap([Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))]),
+    [weekFirst, weekLast],
+  );
   const birthdayMap = useMemo(
     () => (filterType ? {} : buildBirthdayMap(birthdays, [Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))])),
     [birthdays, filterType, weekFirst, weekLast],
@@ -563,12 +568,15 @@ export default function WeeklyView({
           {/* 요일 헤더 */}
           {days.map((day, i) => {
             const ds = toDateString(day); const today = isToday(day);
+            const holiday = holidayLabel(holidayMap[ds]);
+            const red = holiday || i === 6;
             return (
               <div key={ds} style={{ gridRow: 1, gridColumn: i + 2 }}
-                className={`wg-day-header ${today ? 'wg-day-header--today' : ''}`}
-                onClick={() => onDayClick(ds)}>
+                className={`wg-day-header ${today ? 'wg-day-header--today' : ''} ${red ? 'wg-day-header--red' : i === 5 ? 'wg-day-header--sat' : ''}`}
+                onClick={() => onDayClick(ds)} title={holiday || undefined}>
                 <span className="wg-day-name">{DAY_NAMES_WEEK[i]}</span>
                 <span className={`wg-day-num ${today ? 'today-num' : ''}`}>{day.getDate()}</span>
+                {holiday && <span className="wg-holiday">{holiday}</span>}
               </div>
             );
           })}
@@ -613,6 +621,7 @@ export default function WeeklyView({
           const today = isToday(day);
           const dayDeadlines = deadlineMap[ds] ?? [];
           const dayBirthdays = birthdayMap[ds] ?? [];
+          const agendaHoliday = holidayLabel(holidayMap[ds]);
           const googleEvents = getGoogleEventsForDate?.(ds) ?? [];
           const googleAllDay = googleEvents.filter(e => e.allDay);
           const allRow = getItemsForCell(ds, 'all').filter(it => !filterType || it.type === filterType);
@@ -639,8 +648,9 @@ export default function WeeklyView({
           return (
             <section key={ds} className={`agenda-day ${today ? 'agenda-day--today' : ''}`}>
               <header className="agenda-day-head" onClick={() => onDayClick(ds)}>
-                <span className={`agenda-dow ${i === 5 ? 'sat' : i === 6 ? 'sun' : ''}`}>{DAY_NAMES_WEEK[i]}</span>
-                <span className={`agenda-dnum ${today ? 'today-num' : ''}`}>{day.getDate()}</span>
+                <span className={`agenda-dow ${agendaHoliday || i === 6 ? 'sun' : i === 5 ? 'sat' : ''}`}>{DAY_NAMES_WEEK[i]}</span>
+                <span className={`agenda-dnum ${today ? 'today-num' : ''} ${agendaHoliday || i === 6 ? 'agenda-dnum--red' : ''}`}>{day.getDate()}</span>
+                {agendaHoliday && <span className="agenda-holiday">{agendaHoliday}</span>}
                 {today && <span className="agenda-today-pill">오늘</span>}
                 <button
                   className="agenda-add-btn"
