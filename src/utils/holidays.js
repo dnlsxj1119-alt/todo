@@ -21,8 +21,18 @@ const dowOf = (ds) => {
   return new Date(y, m - 1, d, 12).getDay();
 };
 
-// 선거일·임시공휴일 (규칙으로 못 구하는 날)
+// 선거일·임시공휴일 (규칙으로 못 구하는 날) — 천문연구원 공식 목록과 맞춰 둔다
 const EXTRA = {
+  '2016-04-13': '국회의원선거',
+  '2016-05-06': '임시공휴일',
+  '2017-05-09': '대통령선거',
+  '2017-10-02': '임시공휴일',
+  '2018-06-13': '지방선거',
+  '2020-04-15': '국회의원선거',
+  '2020-08-17': '임시공휴일',
+  '2022-03-09': '대통령선거',
+  '2022-06-01': '지방선거',
+  '2023-10-02': '임시공휴일',
   '2024-04-10': '국회의원선거',
   '2024-10-01': '임시공휴일',
   '2025-01-27': '임시공휴일',
@@ -46,6 +56,11 @@ function baseGroups(year) {
     { name: '한글날', days: [dsOf(year, 10, 9)], sub: 'weekend', from: 2021 },
     { name: '성탄절', days: [dsOf(year, 12, 25)], sub: 'weekend', from: 2023 },
   ];
+  // 2026년부터 공휴일 (공식 목록 기준)
+  if (year >= 2026) {
+    g.push({ name: '노동절', days: [dsOf(year, 5, 1)], sub: 'weekend', from: 2026 });
+    g.push({ name: '제헌절', days: [dsOf(year, 7, 17)], sub: 'weekend', from: 2026 });
+  }
   const seol = lunarDatesInYear(year, 1, 1)[0];
   if (seol) g.push({ name: '설날', days: [shift(seol, -1), seol, shift(seol, 1)], sub: 'holiday', from: 2014 });
   const buddha = lunarDatesInYear(year, 4, 8)[0];
@@ -76,7 +91,8 @@ function computedHolidays(year) {
     let cur = g.days[g.days.length - 1];
     for (let n = 0; n < overlaps; n++) {
       do { cur = shift(cur, 1); } while (map[cur] || dowOf(cur) === 0 || dowOf(cur) === 6);
-      add(cur, '대체공휴일');
+      // 공식 목록은 '대체공휴일(설날)'처럼 무엇의 대체인지 붙인다 — 2024년, 2026년부터 (2025년 이전·2025년은 그냥 '대체공휴일')
+      add(cur, year === 2024 || year >= 2026 ? `대체공휴일(${g.name})` : '대체공휴일');
     }
   }
   yearCache.set(year, map);
@@ -91,11 +107,19 @@ const inFlight = new Set();
 const listeners = new Set();
 let version = 0;
 
-// 공식 이름 중 달력에 쓰기 어색한 것만 바꾼다
-function niceName(name) {
+// 공식 이름 중 해마다 표기가 다르거나 달력에 쓰기 어색한 것만 맞춘다 (자체 계산값도 이 이름을 쓴다)
+function niceName(raw) {
+  const name = String(raw).trim();
   if (name === '1월1일') return '신정';
-  if (name === '기독탄신일') return '성탄절';
-  return name.replace(/^제\d+(회|대)\s*/, '').replace('전국동시', '');
+  if (name.includes('선거')) {
+    if (name.includes('대통령')) return '대통령선거';
+    if (name.includes('국회의원')) return '국회의원선거';
+    if (name.includes('지방')) return '지방선거';
+  }
+  return name
+    .replace('기독탄신일', '성탄절')
+    .replace('석가탄신일', '부처님오신날')
+    .replace('대체휴무일', '대체공휴일');
 }
 
 function toMap(list) {
