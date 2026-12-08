@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 
 function toLocal(row) {
   return {
@@ -58,6 +59,7 @@ async function updateProjectRow(id, patch) {
 }
 
 export function useProjects(userId) {
+  const resync = useResyncTick();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   // 저장 시 항상 최신 프로젝트 전체 값을 기준으로 합치기 위한 미러
@@ -75,7 +77,7 @@ export function useProjects(userId) {
         if (data) setProjects(data.map(toLocal).sort((a, b) => a.sortOrder - b.sortOrder));
         setLoading(false);
       });
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;

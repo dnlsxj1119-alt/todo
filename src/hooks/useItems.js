@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 import { getTimeSlotFromTime, TIME_SLOT_ORDER, timeToSlotPx, addDays } from '../utils/dateUtils';
 import { applyGoogleSync, deleteGoogleEvent, getValidToken, googleEventExists } from '../lib/googleCalendarApi';
 
@@ -122,6 +123,7 @@ export function weekBarEnd(i) {
 }
 
 export function useItems(userId) {
+  const resync = useResyncTick();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -136,7 +138,7 @@ export function useItems(userId) {
         if (data) setItems(data.map(toLocal));
         setLoading(false);
       });
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;

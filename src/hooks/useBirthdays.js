@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 
 // 🎂 생일 (birthdays 테이블). 월/일만 저장하고 해마다의 날짜는 utils/birthdays.js 가 계산한다.
 
@@ -35,6 +36,7 @@ function isMissingTableError(error) {
 const MISSING_MSG = '생일 테이블이 아직 없어요. supabase/migrations/20261206_birthdays.sql 을 Supabase SQL Editor 에서 실행해 주세요.';
 
 export function useBirthdays(userId) {
+  const resync = useResyncTick();
   const [birthdays, setBirthdays] = useState([]);
   const [ready, setReady] = useState(true); // false = 테이블이 아직 없음
   const ref = useRef([]);
@@ -56,7 +58,7 @@ export function useBirthdays(userId) {
         if (data) setBirthdays(data.map(toLocal));
       });
     return () => { alive = false; };
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;

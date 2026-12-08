@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 
 function toLocal(row) {
   return {
@@ -11,6 +12,7 @@ function toLocal(row) {
 }
 
 export function useMonthlyGoals(userId) {
+  const resync = useResyncTick();
   const [goalsByMonth, setGoalsByMonth] = useState({});
   const [loading, setLoading] = useState(true);
   // 이 달에 대해 아직 처리 중인(전송 대기/진행 중) 로컬 저장이 있는 동안에는
@@ -27,11 +29,17 @@ export function useMonthlyGoals(userId) {
         if (data) {
           const map = {};
           data.forEach(row => { map[row.month] = toLocal(row); });
-          setGoalsByMonth(map);
+          // 다시 읽어 올 때(화면 복귀 등) 아직 저장 중인 칸은 로컬 값을 지킨다 → 쓰던 글이 되돌아가지 않게
+          setGoalsByMonth(prev => {
+            for (const k of Object.keys(pendingRef.current)) {
+              if (pendingRef.current[k] > 0 && prev[k]) map[k] = prev[k];
+            }
+            return map;
+          });
         }
         setLoading(false);
       });
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;

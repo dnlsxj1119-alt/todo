@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 import { toDateString } from '../utils/dateUtils';
 
 function toLocal(row) {
@@ -35,6 +36,7 @@ async function writeWithOptional(run, base, optional) {
 }
 
 export function useHabits(userId) {
+  const resync = useResyncTick();
   const [allHabits, setHabits] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -49,7 +51,7 @@ export function useHabits(userId) {
         if (data) setHabits(data.map(toLocal).sort((a, b) => a.sortOrder - b.sortOrder));
         setLoading(false);
       });
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;

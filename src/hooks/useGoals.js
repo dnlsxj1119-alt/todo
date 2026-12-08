@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { useResyncTick } from './useResyncTick';
 
 // '목표' 탭의 새 구조 (goals 테이블).
 // 기존 monthly_goals 훅(useMonthlyGoals)은 예전 화면용으로 그대로 남겨 둔다 —
@@ -53,6 +54,7 @@ function isMissingTableError(error) {
 }
 
 export function useGoals(userId) {
+  const resync = useResyncTick();
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(true); // false = 테이블이 아직 없음
@@ -77,7 +79,7 @@ export function useGoals(userId) {
         setLoading(false);
       });
     return () => { alive = false; };
-  }, [userId]);
+  }, [userId, resync]);
 
   useEffect(() => {
     if (!userId) return;
