@@ -9,7 +9,8 @@ import { habitAppliesToDate, habitChipLabel } from '../utils/habitStats';
 import { isWeekBar, isSpanTodo, weekBarEnd } from '../hooks/useItems';
 import { SpanChip, BirthdayChip } from './CalendarView';
 import { buildBirthdayMap } from '../utils/birthdays';
-import { buildHolidayMap, holidayLabel } from '../utils/holidays';
+import { holidayLabel } from '../utils/holidays';
+import { useHolidayMap } from '../hooks/useHolidayMap';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import TodoPanel from './TodoPanel';
@@ -299,10 +300,7 @@ export default function WeeklyView({
   }, [items, projectSpans, filterType, weekFirst, weekLast]);
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
   // 🎂 생일 — 전체 행 맨 앞에. 종류 필터가 걸려 있으면 숨긴다 (월간 달력과 같은 규칙)
-  const holidayMap = useMemo(
-    () => buildHolidayMap([Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))]),
-    [weekFirst, weekLast],
-  );
+  const holidayMap = useHolidayMap([Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))]);
   const birthdayMap = useMemo(
     () => (filterType ? {} : buildBirthdayMap(birthdays, [Number(weekFirst.slice(0, 4)), Number(weekLast.slice(0, 4))])),
     [birthdays, filterType, weekFirst, weekLast],

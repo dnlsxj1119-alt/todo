@@ -5,7 +5,8 @@ import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import { habitDayStats } from '../utils/habitStats';
 import { buildBirthdayMap, birthdayLabel } from '../utils/birthdays';
-import { buildHolidayMap, holidayLabel } from '../utils/holidays';
+import { holidayLabel } from '../utils/holidays';
+import { useHolidayMap } from '../hooks/useHolidayMap';
 import TodoPanel from './TodoPanel';
 import MonthPicker from './MonthPicker';
 
@@ -264,7 +265,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
 
   const deadlineMap = useMemo(() => buildDeadlineMap(projects, items), [projects, items]);
   // 격자는 앞뒤 달 날짜까지 보여서 12월·1월 화면은 두 해에 걸친다
-  const holidayMap = useMemo(() => buildHolidayMap(grid.map(g => g.date.getFullYear())), [grid]);
+  const holidayMap = useHolidayMap(grid.map(g => g.date.getFullYear()));
   const birthdayMap = useMemo(
     () => buildBirthdayMap(birthdays, grid.map(g => g.date.getFullYear())),
     [birthdays, grid],
