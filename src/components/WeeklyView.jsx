@@ -505,9 +505,10 @@ export default function WeeklyView({
     );
   };
 
-  // 그리드 행 번호: 1=헤더, 2=전체, 3=아침, 4=점심, 5=저녁, 6=밤, 7=습관
-  const SLOT_ROW = { all: 2, morning: 3, lunch: 4, evening: 5, night: 6 };
-  const HABIT_ROW = 7;
+  // 그리드 행 번호: 1=헤더, 2=습관, 3=전체, 4=아침, 5=점심, 6=저녁, 7=밤
+  // 습관은 맨 아래에 있으면 스크롤해야 보여서 잘 안 챙기게 돼 요일 바로 아래에 둔다
+  const HABIT_ROW = 2;
+  const SLOT_ROW = { all: 3, morning: 4, lunch: 5, evening: 6, night: 7 };
 
   const renderHabitCell = (ds, colNum) => (
     <div
@@ -579,13 +580,20 @@ export default function WeeklyView({
             );
           })}
 
+          {/* 습관 행 */}
+          <div className="wg-slot-label wg-slot-label--habit" style={{ gridRow: HABIT_ROW, gridColumn: 1 }}>
+            <span className="slot-emoji">🔥</span>
+            <span className="slot-name">습관</span>
+          </div>
+          {days.map((day, i) => renderHabitCell(toDateString(day), i + 2))}
+
           {/* 전체 행 (할일) */}
-          <div className="wg-slot-label wg-slot-label--all" style={{ gridRow: 2, gridColumn: 1 }}>
+          <div className="wg-slot-label wg-slot-label--all" style={{ gridRow: SLOT_ROW.all, gridColumn: 1 }}>
             <span className="slot-emoji">📋</span>
             <span className="slot-name">전체</span>
             <span className="slot-range">할일</span>
           </div>
-          {days.map((day, i) => renderCell(toDateString(day), 'all', 2, i + 2))}
+          {days.map((day, i) => renderCell(toDateString(day), 'all', SLOT_ROW.all, i + 2))}
 
           {/* 시간대 행 */}
           {TIME_SLOTS.map((slot) => {
@@ -603,12 +611,6 @@ export default function WeeklyView({
             );
           })}
 
-          {/* 습관 행 */}
-          <div className="wg-slot-label wg-slot-label--habit" style={{ gridRow: HABIT_ROW, gridColumn: 1 }}>
-            <span className="slot-emoji">🔥</span>
-            <span className="slot-name">습관</span>
-          </div>
-          {days.map((day, i) => renderHabitCell(toDateString(day), i + 2))}
         </div>
       </div>
 
@@ -661,6 +663,30 @@ export default function WeeklyView({
                 <p className="agenda-empty">일정 없음</p>
               ) : (
                 <div className="agenda-rows">
+                  {dayHabits.length > 0 && (
+                    <div className="agenda-row">
+                      <span className="agenda-slot">습관</span>
+                      <div className="agenda-chips agenda-chips--habit">
+                        {dayHabits.map(habit => {
+                          const done = habit.completedDates.includes(ds);
+                          return (
+                            <div
+                              key={habit.id}
+                              className={`habit-chip habit-chip--agenda ${done ? 'habit-chip--done' : ''}`}
+                              style={done
+                                ? { borderColor: '#E0E0E0', color: '#9CA3AF', background: '#F0F0F0' }
+                                : { borderColor: habit.color, color: habit.color, background: habit.color + '14' }
+                              }
+                              onClick={(e) => { e.stopPropagation(); onToggleHabit?.(habit.id, ds); }}
+                            >
+                              {done ? '✓' : '○'} {habitChipLabel(habit, ds)}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {hasAll && (
                     <div className="agenda-row">
                       <span className="agenda-slot">전체</span>
@@ -709,29 +735,6 @@ export default function WeeklyView({
                     )
                   ))}
 
-                  {dayHabits.length > 0 && (
-                    <div className="agenda-row">
-                      <span className="agenda-slot">습관</span>
-                      <div className="agenda-chips agenda-chips--habit">
-                        {dayHabits.map(habit => {
-                          const done = habit.completedDates.includes(ds);
-                          return (
-                            <div
-                              key={habit.id}
-                              className={`habit-chip habit-chip--agenda ${done ? 'habit-chip--done' : ''}`}
-                              style={done
-                                ? { borderColor: '#E0E0E0', color: '#9CA3AF', background: '#F0F0F0' }
-                                : { borderColor: habit.color, color: habit.color, background: habit.color + '14' }
-                              }
-                              onClick={(e) => { e.stopPropagation(); onToggleHabit?.(habit.id, ds); }}
-                            >
-                              {done ? '✓' : '○'} {habitChipLabel(habit, ds)}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </section>
