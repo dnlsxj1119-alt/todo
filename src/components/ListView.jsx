@@ -394,7 +394,7 @@ function InlineTitle({ value, onSave }) {
 }
 
 // onTimeChange 를 주면 시간도 같이 정할 수 있다(계획일 · 할일 항목만).
-// **할일은 시간이 있어야 주간뷰의 시간대 행(아침/점심/저녁/밤)에 들어간다** —
+// **할일은 시간이 있어야 주간뷰의 시간대 행(새벽/아침/점심/저녁)에 들어간다** —
 // 시간이 없으면 맨 위 '전체' 행에 남는다. 예전엔 이 창에서 시간을 못 정해서
 // 주간뷰의 원하는 시간대로 보내려면 항목 모달까지 열어야 했다.
 function DatePop({ value, label, today, time, onChange, onTimeChange, onClose }) {

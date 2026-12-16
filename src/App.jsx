@@ -25,7 +25,7 @@ import { useMonthlyGoals } from './hooks/useMonthlyGoals';
 import { useGoals } from './hooks/useGoals';
 import { useBirthdays } from './hooks/useBirthdays';
 import { useDailyReflections } from './hooks/useDailyReflections';
-import { getWeekStart, toDateString, getMonthKey, addDays } from './utils/dateUtils';
+import { getWeekStart, toDateString, getMonthKey, addDays, getTimeSlotFromTime, SLOT_START_H, shiftTimes } from './utils/dateUtils';
 import { readStored, writeStored } from './utils/safeStorage';
 import CalendarView from './components/CalendarView';
 import WeeklyView from './components/WeeklyView';
@@ -223,6 +223,14 @@ export default function App() {
     if (nextDate && item.date && item.endDate && item.endDate > item.date) {
       const spanDays = Math.round((new Date(item.endDate) - new Date(item.date)) / 86400000);
       patch.endDate = addDays(nextDate, spanDays);
+    }
+    // 시간이 있는 일정을 다른 시간대 줄로 끌면 시간도 그 줄로 옮긴다. 줄은 시간에서 다시 구하므로
+    // (useItems toLocal) 시간을 그대로 두면 새로고침 때 원래 줄로 돌아간다. 네 줄 모두 6시간이라
+    // 줄 안에서의 위치·길이는 그대로 두고 시작 시각 차이만큼 시작·종료를 같이 민다.
+    const fromSlot = item.time ? getTimeSlotFromTime(item.time) : null;
+    if (item.type !== 'todo' && fromSlot && SLOT_START_H[nextSlot] !== undefined && nextSlot !== fromSlot) {
+      const shifted = shiftTimes(item, SLOT_START_H[nextSlot] - SLOT_START_H[fromSlot], nextDate);
+      Object.assign(patch, shifted);
     }
     updateItem(item.id, patch);
   }, [items, updateItem]);

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useResyncTick } from './useResyncTick';
-import { getTimeSlotFromTime, TIME_SLOT_ORDER, timeToSlotPx, addDays } from '../utils/dateUtils';
+import { getTimeSlotFromTime, TIME_SLOT_ORDER, timeToSlotPx, addDays, slotToDb } from '../utils/dateUtils';
 import { applyGoogleSync, deleteGoogleEvent, getValidToken, googleEventExists } from '../lib/googleCalendarApi';
 
 // 실제 시간이 없는 옛 항목 대비: 제목 앞 숫자를 HHMM 형태의 시간으로 해석
@@ -37,7 +37,11 @@ function sortByTime(list) {
 function toLocal(row) {
   const type = row.type;
   const rawSlot = row.time_slot ?? 'morning';
-  const timeSlot = (type !== 'todo' && rawSlot === 'all') ? 'morning' : rawSlot;
+  // 시간이 있는 일정은 시간대 줄을 시간에서 구한다. 저장된 time_slot 은 예전 구분(밤 21~06 등)이거나
+  // 새벽을 'night'로 저장한 값이라(slotToDb) 지금 줄 구분과 안 맞을 수 있다.
+  const timeSlot = (type !== 'todo' && row.time)
+    ? getTimeSlotFromTime(row.time)
+    : (type !== 'todo' && rawSlot === 'all') ? 'morning' : rawSlot;
   return {
     id: row.id,
     type,
@@ -70,7 +74,7 @@ function toRow(data, userId) {
     time: data.time ?? '',
     end_time: data.endTime ?? '',
     end_date: data.endDate ?? '',
-    time_slot: data.timeSlot ?? 'morning',
+    time_slot: slotToDb(data.timeSlot ?? 'morning'),
     completed: status === 'done',
     due_date: data.dueDate || null,
     priority: data.priority ?? 0,
@@ -362,7 +366,7 @@ export function useItems(userId) {
 
   const moveItem = useCallback(async (id, newDate, newTimeSlot) => {
     setItems(prev => prev.map(i => i.id === id ? { ...i, date: newDate, timeSlot: newTimeSlot } : i));
-    const { error } = await supabase.from('items').update({ date: newDate, time_slot: newTimeSlot }).eq('id', id);
+    const { error } = await supabase.from('items').update({ date: newDate, time_slot: slotToDb(newTimeSlot) }).eq('id', id);
     if (error) console.error('[moveItem]', error);
   }, []);
 
@@ -390,11 +394,6 @@ export function useItems(userId) {
       if (i.date === dateStr) return i.timeSlot === slot;
       if (i.endDate && i.date < dateStr && i.endDate > dateStr) return true;
       if (i.endDate === dateStr && i.date < dateStr) {
-        // 종료 시간이 새벽(00:00~06:00 이전)이면 전날 밤 슬롯 안에 이미 포함되므로 이어짐 표시 불필요
-        if (i.endTime) {
-          const [endH] = i.endTime.split(':').map(Number);
-          if (endH < 6) return false;
-        }
         const endSlotKey = i.endTime ? getTimeSlotFromTime(i.endTime) : TIME_SLOT_ORDER[TIME_SLOT_ORDER.length - 1];
         const endIdx = TIME_SLOT_ORDER.indexOf(endSlotKey);
         const slotIdx = TIME_SLOT_ORDER.indexOf(slot);

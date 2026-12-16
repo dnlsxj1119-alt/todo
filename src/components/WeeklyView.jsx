@@ -156,7 +156,7 @@ function WeekCard({ item, onItemClick, onToggle, onDragStart, cardStyle, isConti
 }
 
 // 각 날짜×슬롯의 span 수와 covered 여부를 미리 계산.
-// 같은 날 안에서 스패닝 이벤트 두 개가 맞닿아 있으면(예: 점심~저녁, 저녁~밤)
+// 같은 날 안에서 스패닝 이벤트 두 개가 맞닿아 있으면(예: 아침~점심, 점심~저녁)
 // 두 구간을 하나로 합쳐야 뒤 이벤트가 앞 이벤트의 칸 안에서 잘리지 않는다.
 function useSpanData(items) {
   return useMemo(() => {
@@ -166,9 +166,9 @@ function useSpanData(items) {
 
     items.forEach(item => {
       if (!item.time || item.type === 'todo') return;
-      // 다일 이벤트: 시작일에서 밤(night)까지 span
+      // 다일 이벤트: 시작일에서 그날 마지막 줄(저녁)까지 span
       const endSlot = (item.endDate && item.endDate > item.date)
-        ? 'night'
+        ? TIME_SLOT_ORDER[TIME_SLOT_ORDER.length - 1]
         : item.endTime ? getEndTimeSlot(item.endTime) : null;
       if (!endSlot) return;
       const span = getSpanCount(item.timeSlot, endSlot);
@@ -505,10 +505,10 @@ export default function WeeklyView({
     );
   };
 
-  // 그리드 행 번호: 1=헤더, 2=습관, 3=전체, 4=아침, 5=점심, 6=저녁, 7=밤
+  // 그리드 행 번호: 1=헤더, 2=습관, 3=전체, 4=새벽, 5=아침, 6=점심, 7=저녁
   // 습관은 맨 아래에 있으면 스크롤해야 보여서 잘 안 챙기게 돼 요일 바로 아래에 둔다
   const HABIT_ROW = 2;
-  const SLOT_ROW = { all: 3, morning: 4, lunch: 5, evening: 6, night: 7 };
+  const SLOT_ROW = { all: 3, dawn: 4, morning: 5, lunch: 6, evening: 7 };
 
   const renderHabitCell = (ds, colNum) => (
     <div

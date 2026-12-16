@@ -91,14 +91,24 @@ export function formatWeekRange(weekStart) {
 export const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 export const DAY_NAMES_WEEK = ['월', '화', '수', '목', '금', '토', '일'];
 
+// 하루를 00시부터 6시간씩 네 줄로 나눈다 (2026-12-16 사용자 결정).
+// 예전엔 아침 06시로 시작하고 '밤'이 21:00~06:00 이라 맨 아래에 있었는데,
+// 그러면 24일 03:00 일정이 24일 칸 맨 아래(=24일 밤을 지난 25일 새벽처럼)에 그려졌다.
 export const TIME_SLOTS = [
+  { key: 'dawn',    label: '새벽', emoji: '🌙', range: '00:00 – 06:00' },
   { key: 'morning', label: '아침', emoji: '🌅', range: '06:00 – 12:00' },
-  { key: 'lunch',   label: '점심', emoji: '☀️',  range: '12:00 – 17:00' },
-  { key: 'evening', label: '저녁', emoji: '🌆', range: '17:00 – 21:00' },
-  { key: 'night',   label: '밤',   emoji: '🌙', range: '21:00 – 06:00' },
+  { key: 'lunch',   label: '점심', emoji: '☀️',  range: '12:00 – 18:00' },
+  { key: 'evening', label: '저녁', emoji: '🌆', range: '18:00 – 24:00' },
 ];
 
-export const TIME_SLOT_ORDER = ['morning', 'lunch', 'evening', 'night'];
+export const TIME_SLOT_ORDER = ['dawn', 'morning', 'lunch', 'evening'];
+
+// DB(items.time_slot)에는 예전 값(morning/lunch/evening/night/all)만 쓴다 — 테이블에 값 제약이
+// 있는지 저장소에서 확인할 수 없어서 새 값('dawn')을 넣지 않는다. 시간대 줄은 어차피 시간에서
+// 다시 구하므로(useItems toLocal) 저장값은 참고용이다. 새벽은 예전 '밤'에 들어 있던 자리라 'night'.
+export function slotToDb(slot) {
+  return slot === 'dawn' ? 'night' : slot;
+}
 
 export function getSpanCount(startSlot, endSlot) {
   const s = TIME_SLOT_ORDER.indexOf(startSlot);
@@ -107,18 +117,16 @@ export function getSpanCount(startSlot, endSlot) {
   return e - s + 1;
 }
 
-// 시간대 행 높이 (px) — 시간당 30px 비율로 실제 슬롯 길이(시간)에 맞춰 계산
-// morning 6h, lunch 5h, evening 4h, night 9h
-export const SLOT_HEIGHTS = { morning: 180, lunch: 150, evening: 120, night: 270 };
-export const SLOT_START_H  = { morning: 6,   lunch: 12,  evening: 17, night: 21  };
+// 시간대 행 높이 (px) — 시간당 30px, 네 줄 모두 6시간이라 180px (App.css .week-grid 와 맞춘다)
+export const SLOT_HEIGHTS = { dawn: 180, morning: 180, lunch: 180, evening: 180 };
+export const SLOT_START_H  = { dawn: 0,   morning: 6,   lunch: 12,  evening: 18  };
 const PX_PER_HOUR = 30;
 const GRID_GAP = 1;
 
 export function timeToSlotPx(timeStr, slotKey) {
   if (!timeStr || SLOT_START_H[slotKey] === undefined) return 0;
   const [h, m] = timeStr.split(':').map(Number);
-  let hours = h - SLOT_START_H[slotKey] + m / 60;
-  if (hours < 0) hours += 24; // night slot wrap
+  const hours = h - SLOT_START_H[slotKey] + m / 60;
   return Math.max(0, Math.min(hours * PX_PER_HOUR, SLOT_HEIGHTS[slotKey]));
 }
 
@@ -151,11 +159,11 @@ function fitInCell(style, cellH) {
   return { ...style, top: cellH - height, height };
 }
 
-// 다일 이벤트 시작일: 시작 시간부터 밤 끝까지 채우는 높이
+// 다일 이벤트 시작일: 시작 시간부터 그날 끝(저녁 줄 끝)까지 채우는 높이
 function getMultiDayStartStyle(item) {
   const top = timeToSlotPx(item.time, item.timeSlot);
   const startIdx = TIME_SLOT_ORDER.indexOf(item.timeSlot);
-  const endIdx = TIME_SLOT_ORDER.indexOf('night');
+  const endIdx = TIME_SLOT_ORDER.length - 1;
   let height = SLOT_HEIGHTS[item.timeSlot] - top;
   for (let i = startIdx + 1; i <= endIdx; i++) {
     height += GRID_GAP + SLOT_HEIGHTS[TIME_SLOT_ORDER[i]];
@@ -180,7 +188,7 @@ export function getCardStyle(item, span, spanStartSlot = null) {
   const cellStartSlot = spanStartSlot || item.timeSlot;
   const cellH = cellHeightPx(cellStartSlot, span);
 
-  // 다일 이벤트 시작일(자기 슬롯 셀): 밤 끝까지 채우는 스타일
+  // 다일 이벤트 시작일(자기 슬롯 셀): 그날 끝까지 채우는 스타일
   // spanStartSlot이 없거나 자기 슬롯과 같으면 primary 셀임
   if (item.endDate && item.endDate > item.date && (!spanStartSlot || spanStartSlot === item.timeSlot)) {
     return fitInCell(getMultiDayStartStyle(item), cellH);
@@ -223,14 +231,14 @@ export function getCardStyle(item, span, spanStartSlot = null) {
 export function getTimeSlotFromTime(time) {
   if (!time) return 'morning';
   const [h] = time.split(':').map(Number);
-  if (h >= 6 && h < 12) return 'morning';
-  if (h >= 12 && h < 17) return 'lunch';
-  if (h >= 17 && h < 21) return 'evening';
-  return 'night';
+  if (h < 6) return 'dawn';
+  if (h < 12) return 'morning';
+  if (h < 18) return 'lunch';
+  return 'evening';
 }
 
 // 종료 시각 전용 슬롯 판정: 다음 슬롯 시작 정각에 딱 끝나면
-// 그 슬롯이 아니라 이전 슬롯의 끝으로 본다 (예: 21:00 종료 = '저녁'의 끝, '밤' 아님)
+// 그 슬롯이 아니라 이전 슬롯의 끝으로 본다 (예: 18:00 종료 = '점심'의 끝, '저녁' 아님)
 export function getEndTimeSlot(time) {
   if (!time) return TIME_SLOT_ORDER[TIME_SLOT_ORDER.length - 1];
   const [h, m] = time.split(':').map(Number);
@@ -238,6 +246,28 @@ export function getEndTimeSlot(time) {
   const idx = TIME_SLOT_ORDER.indexOf(slot);
   if (m === 0 && h === SLOT_START_H[slot] && idx > 0) return TIME_SLOT_ORDER[idx - 1];
   return slot;
+}
+
+// 시작·종료 시각을 deltaHours 만큼 민다 (주간뷰에서 다른 시간대 줄로 끌었을 때).
+// date 는 옮긴 뒤 시작일. 종료가 자정을 넘기면 종료일을 다음날로, 다시 당일로 들어오면 비운다.
+// 종료 시각이 없으면 종료일은 건드리지 않는다(호출한 쪽이 날짜 간격으로 맞춘다).
+export function shiftTimes(item, deltaHours, date) {
+  const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const fmt = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  const startMin = toMin(item.time);
+  const delta = deltaHours * 60;
+  const out = { time: fmt(startMin + delta) };
+  if (item.endTime) {
+    const days = item.endDate && item.endDate > item.date
+      ? Math.round((new Date(item.endDate) - new Date(item.date)) / 86400000) : 0;
+    let end = toMin(item.endTime) + days * 1440;
+    if (end <= startMin) end += 1440;
+    end += delta;
+    const endDays = Math.floor(end / 1440);
+    out.endTime = fmt(end - endDays * 1440);
+    out.endDate = endDays > 0 ? addDays(date, endDays) : '';
+  }
+  return out;
 }
 
 export function addDays(dateStr, n) {
