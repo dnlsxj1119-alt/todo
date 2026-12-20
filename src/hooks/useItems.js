@@ -266,7 +266,7 @@ export function useItems(userId) {
     const toVerify = verifyFromDate
       ? items.filter(i => i.type === 'schedule' && !!i.date && !!i.googleEventId && i.date >= verifyFromDate)
       : [];
-    const pending = readPendingGoogle(userId);
+    const pending = await readPendingGoogle(userId);
     const hasPending = pending.update.length > 0 || pending.delete.length > 0;
     if (!missing.length && !toVerify.length && !hasPending) return { total: 0, ok: 0, failed: 0, checked: 0, recreated: 0 };
     // 토큰이 죽어 있으면 항목마다 재발급을 시도하느라 느려지기만 한다 → 먼저 한 번만 확인
@@ -307,7 +307,7 @@ export function useItems(userId) {
         if (!isRetryableGoogleError(err)) doneUpdate.push(id);
       }
     }
-    if (hasPending) clearPendingGoogle(userId, { update: doneUpdate, delete: doneDelete });
+    if (hasPending) await clearPendingGoogle(userId, { update: doneUpdate, delete: doneDelete });
 
     // 무엇을 올렸는지 결과창에 보여주려고 항목도 같이 돌려준다 ("9개 올렸다는데 뭘 올린 거냐")
     const uploaded = [];
