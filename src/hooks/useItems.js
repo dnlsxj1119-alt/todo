@@ -2,7 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useResyncTick } from './useResyncTick';
 import { getTimeSlotFromTime, TIME_SLOT_ORDER, timeToSlotPx, addDays, slotToDb } from '../utils/dateUtils';
-import { applyGoogleSync, deleteGoogleEvent, getValidToken, googleEventExists } from '../lib/googleCalendarApi';
+import {
+  applyGoogleSync, deleteGoogleEvent, deleteGoogleEventOrQueue, updateGoogleEvent, getValidToken, googleEventExists,
+  readPendingGoogle, clearPendingGoogle, isRetryableGoogleError,
+} from '../lib/googleCalendarApi';
 
 // 실제 시간이 없는 옛 항목 대비: 제목 앞 숫자를 HHMM 형태의 시간으로 해석
 function legacyTitleMinutes(title) {
@@ -263,7 +266,9 @@ export function useItems(userId) {
     const toVerify = verifyFromDate
       ? items.filter(i => i.type === 'schedule' && !!i.date && !!i.googleEventId && i.date >= verifyFromDate)
       : [];
-    if (!missing.length && !toVerify.length) return { total: 0, ok: 0, failed: 0, checked: 0, recreated: 0 };
+    const pending = readPendingGoogle(userId);
+    const hasPending = pending.update.length > 0 || pending.delete.length > 0;
+    if (!missing.length && !toVerify.length && !hasPending) return { total: 0, ok: 0, failed: 0, checked: 0, recreated: 0 };
     // 토큰이 죽어 있으면 항목마다 재발급을 시도하느라 느려지기만 한다 → 먼저 한 번만 확인
     if (!(await getValidToken(userId))) {
       return { total: missing.length, ok: 0, failed: missing.length, checked: 0, recreated: 0, expired: true };
@@ -274,6 +279,36 @@ export function useItems(userId) {
       setItems(prev => prev.map(i => i.id === item.id ? { ...i, googleEventId } : i));
       return true;
     };
+    // 연동이 끊긴 동안 반영 못 한 삭제·수정을 먼저 반영한다 (googleCalendarApi 의 '연동이 끊긴 동안' 참고).
+    // 성공했거나, 다시 해도 소용없는 실패면 목록에서 뺀다. 연동 끊김·일시 오류면 남겨서 다음에 다시.
+    const doneDelete = [];
+    for (const eventId of pending.delete) {
+      try {
+        if (await deleteGoogleEvent(userId, eventId)) doneDelete.push(eventId);
+      } catch (err) {
+        console.error('[pending google delete]', err);
+        if (!isRetryableGoogleError(err)) doneDelete.push(eventId);
+      }
+    }
+    const doneUpdate = [];
+    const updatedItems = [];
+    for (const id of pending.update) {
+      const item = items.find(i => String(i.id) === id);
+      // 그새 지웠거나 할일로 바꿨으면 할 게 없다. ID 가 없으면 아래 '안 올라간 일정'으로 올라간다.
+      if (!item || item.type !== 'schedule' || !item.googleEventId) { doneUpdate.push(id); continue; }
+      try {
+        const ev = await updateGoogleEvent(userId, item.googleEventId, item);
+        // 구글에서 지워져 있었으면 updateGoogleEvent 가 새로 만들어 ID 가 바뀐다
+        if (ev?.id && ev.id !== item.googleEventId) await saveId(item, ev.id);
+        doneUpdate.push(id);
+        if (ev) updatedItems.push(item);
+      } catch (err) {
+        console.error('[pending google update]', err);
+        if (!isRetryableGoogleError(err)) doneUpdate.push(id);
+      }
+    }
+    if (hasPending) clearPendingGoogle(userId, { update: doneUpdate, delete: doneDelete });
+
     // 무엇을 올렸는지 결과창에 보여주려고 항목도 같이 돌려준다 ("9개 올렸다는데 뭘 올린 거냐")
     const uploaded = [];
     for (const item of missing) {
@@ -291,6 +326,7 @@ export function useItems(userId) {
       total: missing.length, ok: uploaded.length, failed: missing.length - uploaded.length,
       checked: toVerify.length, recreated: recreatedItems.length,
       uploaded, recreatedItems,
+      updated: updatedItems.length, updatedItems, deleted: doneDelete.length,
     };
   }, [userId, items, findMissingGoogleItems]);
 
@@ -305,9 +341,8 @@ export function useItems(userId) {
       window.alert('삭제 실패: ' + error.message);
       return;
     }
-    if (item?.googleEventId) {
-      deleteGoogleEvent(userId, item.googleEventId).catch(err => console.error('구글 캘린더 이벤트 삭제 실패', err));
-    }
+    // 연동이 끊겨 있으면 적어 두었다가 다시 연동되면 지운다
+    if (item?.googleEventId) deleteGoogleEventOrQueue(userId, item.googleEventId);
   }, [items, userId]);
 
   const toggleComplete = useCallback(async (id) => {

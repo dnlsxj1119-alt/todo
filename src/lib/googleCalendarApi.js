@@ -1,7 +1,7 @@
 import { googleCalendarTokenKey, googleCalendarRefreshKey } from '../hooks/useAuth';
 import { addDays } from '../utils/dateUtils';
 import { supabase } from './supabase';
-import { readStored, writeStored } from '../utils/safeStorage';
+import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 
 export function readToken(userId) {
   try {
@@ -170,14 +170,73 @@ export async function googleEventExists(userId, eventId) {
   return data ? data.status !== 'cancelled' : null;
 }
 
+// 지웠으면(또는 이미 없으면) true, 토큰이 없어 시도도 못 했으면 false
 export async function deleteGoogleEvent(userId, eventId) {
   const token = await getValidToken(userId);
-  if (!token) return;
+  if (!token) return false;
   const url = `${EVENTS_BASE}/${encodeURIComponent(eventId)}`;
   const res = await fetchWithAuth(url, token, userId, { method: 'DELETE' });
   if (!res.ok && res.status !== 404 && res.status !== 410) {
-    throw new Error(`구글 캘린더 삭제 실패 (${res.status})`);
+    throw Object.assign(new Error(`구글 캘린더 삭제 실패 (${res.status})`), { status: res.status });
   }
+  return true;
+}
+
+// ── 연동이 끊긴 동안 생긴 수정·삭제 (2026-12-20 사용자 요청) ──
+// 새로 만든 일정은 구글 이벤트 ID 가 없어서 다시 연동되면 syncMissingGoogleEvents 가 찾아 올리지만,
+// 이미 올라간 일정을 끊긴 동안 고치거나 지우면 ID 로는 티가 안 나 구글에 예전 내용이 그대로 남았다.
+// 그래서 끊긴 동안 반영 못 한 것을 기기에 적어 두고, 연동된 뒤 자동 동기화 때 반영한다.
+// (DB 컬럼을 늘리지 않으려고 localStorage — 고친 그 기기에서 앱을 다시 열어야 반영된다)
+const pendingKey = (userId) => `googlePending:${userId}`;
+
+export function readPendingGoogle(userId) {
+  try {
+    const v = JSON.parse(readStored(pendingKey(userId)) ?? 'null');
+    return { update: Array.isArray(v?.update) ? v.update : [], delete: Array.isArray(v?.delete) ? v.delete : [] };
+  } catch {
+    return { update: [], delete: [] };
+  }
+}
+
+function writePendingGoogle(userId, p) {
+  if (!p.update.length && !p.delete.length) removeStored(pendingKey(userId));
+  else writeStored(pendingKey(userId), JSON.stringify(p));
+}
+
+function markPending(userId, kind, value) {
+  if (!userId || value == null) return;
+  const p = readPendingGoogle(userId);
+  const v = String(value);
+  if (p[kind].includes(v)) return;
+  p[kind].push(v);
+  writePendingGoogle(userId, p);
+}
+
+// 반영을 마친 것만 뺀다 (그사이 새로 적힌 건 남도록 다시 읽어서)
+export function clearPendingGoogle(userId, { update = [], delete: del = [] }) {
+  const p = readPendingGoogle(userId);
+  writePendingGoogle(userId, {
+    update: p.update.filter(id => !update.includes(id)),
+    delete: p.delete.filter(id => !del.includes(id)),
+  });
+}
+
+// 나중에 다시 해 볼 만한 실패인가: 연동 끊김(401)·일시 오류(429/5xx)·네트워크(상태 없음).
+// 400/403 처럼 다시 해도 똑같이 실패할 건 버린다 — 안 그러면 앱을 열 때마다 헛되이 다시 보낸다.
+export function isRetryableGoogleError(err) {
+  const st = err?.status;
+  return !st || st === 401 || st === 429 || st >= 500;
+}
+
+// 앱에서 지운 일정의 구글 이벤트를 지운다. 연동이 끊겨 있거나 실패하면 적어 두었다가 다시 연동되면 지운다.
+export async function deleteGoogleEventOrQueue(userId, eventId) {
+  try {
+    if (await deleteGoogleEvent(userId, eventId)) return;
+  } catch (err) {
+    console.error('구글 캘린더 이벤트 삭제 실패', err);
+    if (!isRetryableGoogleError(err)) return;
+  }
+  markPending(userId, 'delete', eventId);
 }
 
 // 앱 아이템 저장(추가/수정) 전에 호출: 필요하면 구글 캘린더에 생성/수정/삭제를 반영하고
@@ -187,18 +246,21 @@ export async function applyGoogleSync(userId, prevItem, nextItem) {
   const existingId = nextItem.googleEventId ?? prevItem?.googleEventId ?? null;
 
   if (!isSchedule) {
-    if (existingId) {
-      deleteGoogleEvent(userId, existingId).catch(err => console.error('구글 캘린더 이벤트 삭제 실패', err));
-    }
+    if (existingId) deleteGoogleEventOrQueue(userId, existingId);
     return { ...nextItem, googleEventId: null };
   }
 
+  // 이미 구글에 올라간 일정을 지금 못 고치면 적어 둔다 (ID 없는 새 일정은 따로 찾아 올리므로 안 적는다)
+  const queueUpdate = () => { if (existingId) markPending(userId, 'update', nextItem.id); };
+
   if (!isGoogleConnected(userId)) {
+    queueUpdate();
     return { ...nextItem, googleEventId: existingId };
   }
 
   // 저장소엔 토큰이 있는데 재발급이 안 되면(refresh token 만료·철회) 연동이 죽은 것 → 화면에 알린다
   if (!(await getValidToken(userId))) {
+    queueUpdate();
     notifySync({ ok: false, expired: true, message: GOOGLE_SYNC_EXPIRED_MSG });
     return { ...nextItem, googleEventId: existingId };
   }
@@ -216,6 +278,7 @@ export async function applyGoogleSync(userId, prevItem, nextItem) {
     return result;
   } catch (err) {
     console.error('구글 캘린더 동기화 실패', err);
+    if (isRetryableGoogleError(err)) queueUpdate();
     // 401 은 연동이 죽은 것(다시 연결로 해결). 그 밖(400 잘못된 시간, 403 권한 등)은 그 일정만의 문제라
     // '연동 끊김'으로 보이면 안 된다 — 다시 연결해도 안 풀려서 사용자가 헤맸다.
     if (err?.status === 401) {
