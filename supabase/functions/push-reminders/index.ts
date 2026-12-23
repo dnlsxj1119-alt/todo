@@ -27,7 +27,7 @@ const LEAD_MINUTES = 30;        // 시작 몇 분 전에 알릴지 (사용자 �
 const SLOT_MINUTES = 10;        // 크론 주기와 같아야 한다 (*/10)
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-type Todo = { title: string; priority: number; date: string | null; due: string | null };
+type Todo = { title: string; priority: number; date: string | null; due: string | null; time: string };
 type Schedule = { title: string; time: string; date: string; endDate: string };
 type Timed = { title: string; time: string; type: string };
 
@@ -78,6 +78,9 @@ function sortTodos(list: Todo[]) {
   return list.sort((a, b) => b.priority - a.priority || key(a).localeCompare(key(b)));
 }
 
+// 시간은 계획일에 딸린 값이라 계획일이 오늘일 때만 붙인다(마감만 오늘인 할 일엔 안 붙임).
+const todoLine = (t: Todo, today: string) => (t.time && t.date === today ? `${t.time} ${t.title}` : t.title);
+
 function scheduleLine(s: Schedule, today: string) {
   if (s.date !== today) return `↩ ${s.title}`;      // 어제부터 이어지는 여러 날 일정
   return s.time ? `${s.time} ${s.title}` : `종일 ${s.title}`;
@@ -86,7 +89,7 @@ function scheduleLine(s: Schedule, today: string) {
 async function loadUser(db: ReturnType<typeof createClient>, userId: string, today: string) {
   const [itemsRes, schedRes, projRes] = await Promise.all([
     db.from('items')
-      .select('title, type, status, completed, priority, date, due_date, project_id')
+      .select('title, type, status, completed, priority, date, time, due_date, project_id')
       .eq('user_id', userId)
       .in('type', ['todo', 'education'])
       .or(`date.eq.${today},due_date.eq.${today}`),
@@ -108,7 +111,7 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
     const status = it.status || (it.completed ? 'done' : 'todo');
     if (isArchived(status) || it.completed) continue;
     if (it.project_id != null && doneCat.has(it.project_id)) continue;
-    todos.push({ title: it.title, priority: normPrio(it.priority), date: it.date, due: it.due_date });
+    todos.push({ title: it.title, priority: normPrio(it.priority), date: it.date, due: it.due_date, time: it.time ?? '' });
   }
   for (const p of projRes.data ?? []) {
     if (p.force_completed) continue;
@@ -117,7 +120,7 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
       const date = (t.planned as string) || null;
       const due = (t.deadline as string) || null;
       if (date !== today && due !== today) continue;
-      todos.push({ title: String(t.label ?? ''), priority: normPrio(t.priority), date, due });
+      todos.push({ title: String(t.label ?? ''), priority: normPrio(t.priority), date, due, time: '' }); // 카테고리 태스크는 시간이 없다
     }
   }
 
@@ -132,7 +135,7 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
 
 // 본문 순서(사용자 요청): ① 오늘 일정 ② 오늘 할 일 **전부**(중요도순)
 //   📅 10:00 회의 · 14:00 치과
-//   오늘: 메일 · 운동 · 장보기 · 빨래
+//   오늘: 메일 · 18:00 운동 · 장보기 · 빨래
 // 보낼 수 있는 양(약 4KB)은 넉넉하다. 접힌 알림에선 뒤가 잘리지만 펼치면 다 보인다 — 사용자가 이쪽을 골랐다.
 // 매시 알림의 일정은 **아직 안 지난 것만**(종일·이어지는 일정은 계속) — 지나간 회의를 다시 알릴 필요가 없다.
 // 매시 알림을 보낼지는 여전히 '남은 할 일이 있는가'로만 정한다(일정만 남았으면 안 보냄).
@@ -146,7 +149,7 @@ function buildMessage(hour: number, today: string, todos: Todo[], schedules: Sch
     : schedules.filter(s => s.date !== today || !s.time || s.time >= nowHHMM);
   const lines: string[] = [];
   if (sched.length) lines.push('📅 ' + sched.map(s => scheduleLine(s, today)).join(' · '));
-  if (todos.length) lines.push('오늘: ' + todos.map(t => t.title).join(' · '));
+  if (todos.length) lines.push('오늘: ' + todos.map(t => todoLine(t, today)).join(' · '));
 
   const head = [
     sched.length ? `일정 ${sched.length}개` : null,
