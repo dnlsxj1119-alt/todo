@@ -78,8 +78,8 @@ function sortTodos(list: Todo[]) {
   return list.sort((a, b) => b.priority - a.priority || key(a).localeCompare(key(b)));
 }
 
-// 시간은 계획일에 딸린 값이라 계획일이 오늘일 때만 붙인다(마감만 오늘인 할 일엔 안 붙임).
-const todoLine = (t: Todo, today: string) => (t.time && t.date === today ? `${t.time} ${t.title}` : t.title);
+// 시간은 계획일에 딸린 값이라 계획일이 오늘일 때만 쓴다(마감만 오늘인 할 일은 시간 없는 것으로 본다).
+const todoTime = (t: Todo, today: string) => (t.date === today ? t.time : '');
 
 function scheduleLine(s: Schedule, today: string) {
   if (s.date !== today) return `↩ ${s.title}`;      // 어제부터 이어지는 여러 날 일정
@@ -133,9 +133,11 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
   return { todos: sortTodos(todos), schedules };
 }
 
-// 본문 순서(사용자 요청): ① 오늘 일정 ② 오늘 할 일 **전부**(중요도순)
-//   📅 10:00 회의 · 14:00 치과
-//   오늘: 메일 · 18:00 운동 · 장보기 · 빨래
+// 본문 형식(사용자 요청): 제목은 '오늘 할일', 시간 있는 것은 한 줄에 하나씩 시간순(일정·할 일 섞어서, 일정엔 📅),
+// 시간 없는 할 일은 마지막 한 줄에 모아서(중요도순). 종일·이어지는 일정은 맨 위.
+//   📅 14:00 회의
+//   18:00 운동
+//   장보기 · 메일
 // 보낼 수 있는 양(약 4KB)은 넉넉하다. 접힌 알림에선 뒤가 잘리지만 펼치면 다 보인다 — 사용자가 이쪽을 골랐다.
 // 매시 알림의 일정은 **아직 안 지난 것만**(종일·이어지는 일정은 계속) — 지나간 회의를 다시 알릴 필요가 없다.
 // 매시 알림을 보낼지는 여전히 '남은 할 일이 있는가'로만 정한다(일정만 남았으면 안 보냄).
@@ -147,15 +149,15 @@ function buildMessage(hour: number, today: string, todos: Todo[], schedules: Sch
   const sched = briefing
     ? schedules
     : schedules.filter(s => s.date !== today || !s.time || s.time >= nowHHMM);
-  const lines: string[] = [];
-  if (sched.length) lines.push('📅 ' + sched.map(s => scheduleLine(s, today)).join(' · '));
-  if (todos.length) lines.push('오늘: ' + todos.map(t => todoLine(t, today)).join(' · '));
+  const timed = [
+    ...sched.map(s => ({ time: s.date === today ? s.time : '', line: `📅 ${scheduleLine(s, today)}` })),
+    ...todos.filter(t => todoTime(t, today)).map(t => ({ time: t.time, line: `${t.time} ${t.title}` })),
+  ].sort((a, b) => a.time.localeCompare(b.time));
+  const rest = todos.filter(t => !todoTime(t, today)).map(t => t.title);
 
-  const head = [
-    sched.length ? `일정 ${sched.length}개` : null,
-    todos.length ? `할 일 ${todos.length}개` : null,
-  ].filter(Boolean).join(' · ');
-  return { title: briefing ? `☀️ 오늘 ${head}` : `남은 ${head}`, body: lines.join('\n'), tag: 'flow-todo' };
+  const lines = timed.map(t => t.line);
+  if (rest.length) lines.push(rest.join(' · '));
+  return { title: '오늘 할일', body: lines.join('\n'), tag: 'flow-todo' };
 }
 
 Deno.serve(async (req) => {
