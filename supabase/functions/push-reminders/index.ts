@@ -20,6 +20,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 //
 // 수동 테스트: body 에 { "hour": 8 } 를 넣으면 그 시각 정각인 것처럼(매시 알림), { "at": "13:30" } 을 넣으면
 // 그 시각인 것처럼(⏰ 미리 알림: 14:00~14:09 항목) 바로 보낸다.
+// 모양 시험: hour 와 함께 "title" / "text" 를 넣으면 매시 알림의 제목/본문을 그 글자로 바꿔 보낸다(크론은 안 쓴다).
 
 const BRIEFING_HOUR = 8;
 const LAST_HOUR = 22;
@@ -133,10 +134,9 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
   return { todos: sortTodos(todos), schedules };
 }
 
-// 본문 형식(사용자 요청): 제목은 '오늘 할일', 시간 있는 것은 한 줄에 하나씩 시간순(일정·할 일 섞어서, 일정엔 📅),
-// 시간 없는 할 일은 마지막 한 줄에 모아서(중요도순). 종일·이어지는 일정은 맨 위.
-//   📅 14:00 회의
-//   18:00 운동
+// 형식(사용자 요청): 제목 = 시간 있는 일정·할 일을 시간순으로 한 줄에(📅 는 맨 앞에 한 번만, 종일·이어지는 일정이 먼저),
+// 본문 = 시간 없는 할 일(중요도순). 시간 있는 게 없으면 제목은 '오늘 할일'.
+//   📅 14:00 회의  18:00 친구만나기
 //   장보기 · 메일
 // 보낼 수 있는 양(약 4KB)은 넉넉하다. 접힌 알림에선 뒤가 잘리지만 펼치면 다 보인다 — 사용자가 이쪽을 골랐다.
 // 매시 알림의 일정은 **아직 안 지난 것만**(종일·이어지는 일정은 계속) — 지나간 회의를 다시 알릴 필요가 없다.
@@ -150,14 +150,16 @@ function buildMessage(hour: number, today: string, todos: Todo[], schedules: Sch
     ? schedules
     : schedules.filter(s => s.date !== today || !s.time || s.time >= nowHHMM);
   const timed = [
-    ...sched.map(s => ({ time: s.date === today ? s.time : '', line: `📅 ${scheduleLine(s, today)}` })),
+    ...sched.map(s => ({ time: s.date === today ? s.time : '', line: scheduleLine(s, today) })),
     ...todos.filter(t => todoTime(t, today)).map(t => ({ time: t.time, line: `${t.time} ${t.title}` })),
   ].sort((a, b) => a.time.localeCompare(b.time));
   const rest = todos.filter(t => !todoTime(t, today)).map(t => t.title);
 
-  const lines = timed.map(t => t.line);
-  if (rest.length) lines.push(rest.join(' · '));
-  return { title: '오늘 할일', body: lines.join('\n'), tag: 'flow-todo' };
+  return {
+    title: timed.length ? '📅 ' + timed.map(t => t.line).join('  ') : '오늘 할일',
+    body: rest.join(' · '),
+    tag: 'flow-todo',
+  };
 }
 
 Deno.serve(async (req) => {
@@ -246,6 +248,8 @@ Deno.serve(async (req) => {
       continue;
     }
     if (!msg) { result.nothing++; continue; }
+    if (typeof body?.title === 'string') msg.title = body.title;
+    if (typeof body?.text === 'string') msg.body = body.text;
     result.sent += await sendAll(userSubs, msg, 60 * 50); // 다음 알림 전까지만 유효 — 늦게 도착한 옛 알림은 버린다
   }
 
