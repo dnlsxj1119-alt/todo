@@ -3,8 +3,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 // 할 일 푸시 알림 — pg_cron 이 **10분마다** 부른다 (supabase/migrations/20261015_push_cron_10min.sql).
 //
-//  · 9시 정각      : 아침 브리핑 — 오늘 🟢일정 + 남은 할 일
-//  · 10~22시 정각  : 남은 할 일이 있으면 매시간. 다 끝내면 그날은 더 안 온다(보낼 게 없으니까).
+//  · 8시 정각      : 아침 브리핑 — 오늘 🟢일정 + 남은 할 일
+//  · 9~22시 정각   : 남은 할 일이 있으면 매시간. 다 끝내면 그날은 더 안 온다(보낼 게 없으니까).
 //  · 10분마다      : 시간을 정해 둔 오늘 항목(할일·🟢일정)이 LEAD_MINUTES 뒤에 시작하면 "⏰ 30분 뒤" 알림.
 //                   10분 단위 칸(slot)으로 창을 잡아서, 크론이 1~2분 늦어도 한 번만·빠짐없이 보낸다.
 //
@@ -18,10 +18,10 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 // 배포: verify_jwt 를 끈다(cron 은 사용자 토큰이 없다). 대신 x-cron-secret 헤더로 막는다.
 // 비밀값: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, CRON_SECRET (SUPABASE_URL / SERVICE_ROLE_KEY 는 기본 제공)
 //
-// 수동 테스트: body 에 { "hour": 9 } 를 넣으면 그 시각 정각인 것처럼(매시 알림), { "at": "13:30" } 을 넣으면
+// 수동 테스트: body 에 { "hour": 8 } 를 넣으면 그 시각 정각인 것처럼(매시 알림), { "at": "13:30" } 을 넣으면
 // 그 시각인 것처럼(⏰ 미리 알림: 14:00~14:09 항목) 바로 보낸다.
 
-const BRIEFING_HOUR = 9;
+const BRIEFING_HOUR = 8;
 const LAST_HOUR = 22;
 const LEAD_MINUTES = 30;        // 시작 몇 분 전에 알릴지 (사용자 요청: 30분)
 const SLOT_MINUTES = 10;        // 크론 주기와 같아야 한다 (*/10)
@@ -169,7 +169,7 @@ Deno.serve(async (req) => {
   if (Number.isInteger(body?.hour)) { hour = body.hour; minute = 0; }
   else if (typeof body?.at === 'string' && /^\d{2}:\d{2}$/.test(body.at)) { hour = Math.floor(toMins(body.at) / 60); minute = toMins(body.at) % 60; }
 
-  // 정각(10분 칸의 첫 칸)이고 9~22시면 매시 알림, 그 외 칸은 ⏰ 미리 알림만
+  // 정각(10분 칸의 첫 칸)이고 8~22시면 매시 알림, 그 외 칸은 ⏰ 미리 알림만
   const slotStartMin = Math.floor((hour * 60 + minute) / SLOT_MINUTES) * SLOT_MINUTES;
   const hourly = minute < SLOT_MINUTES && hour >= BRIEFING_HOUR && hour <= LAST_HOUR;
 
