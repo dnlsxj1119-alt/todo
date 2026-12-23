@@ -8,8 +8,9 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 //  · 10분마다      : 시간을 정해 둔 오늘 항목(할일·🟢일정)이 LEAD_MINUTES 뒤에 시작하면 "⏰ 30분 뒤" 알림.
 //                   10분 단위 칸(slot)으로 창을 잡아서, 크론이 1~2분 늦어도 한 번만·빠짐없이 보낸다.
 //
-// '남은 할 일' = 목록 탭의 지난/어제/오늘 그룹과 같은 기준:
-//   할일(+옛 '매우중요')과 카테고리 태스크 중 완료·취소가 아니고, 계획일이나 마감일이 오늘 이하.
+// '남은 할 일' = 할일(+옛 '매우중요')과 카테고리 태스크 중 완료·취소가 아니고, 계획일이나 마감일이 **오늘**인 것.
+//   오늘 전 할 일은 알리지 않는다(사용자 요청) — 개수에도, 매시 알림을 보낼지 정하는 데에도 안 들어간다.
+//   단 계획일이 지났어도 마감이 오늘이면(또는 그 반대) 오늘 할 일로 본다.
 //   완료 처리한 카테고리에 속한 것은 뺀다(목록에서도 아카이브라 안 보인다).
 //
 // 사용자는 한국에 있으므로 '오늘'과 시각은 한국 시간(UTC+9, 서머타임 없음)으로 계산한다.
@@ -70,15 +71,11 @@ function buildUpcomingMessage(list: Timed[]) {
 
 const isArchived = (s: string | null | undefined) => s === 'done' || s === 'cancelled';
 const normPrio = (v: unknown) => { const n = Number(v); return n === 1 || n === 2 || n === 3 ? n : 0; };
-const onOrBefore = (d: string | null, today: string) => !!d && d <= today;
 
-// 오늘 할 일 먼저(사용자 요청) → 그 안에서 중요도 높은 것 먼저 → 같으면 더 오래 밀린(이른 날짜) 것 먼저.
-// '밀림' = 계획일·마감일 중 하나라도 오늘 전 — 목록의 지난/어제 그룹과 같은 기준.
-// 알림 본문엔 3개만 보여서, 밀린 일이 앞을 차지하면 오늘 할 일이 '외 N개'에 묻혔다.
-function sortTodos(list: Todo[], today: string) {
-  const overdue = (t: Todo) => [t.date, t.due].some(d => d && d < today) ? 1 : 0;
+// 중요도 높은 것 먼저 → 같으면 이른 날짜 것 먼저.
+function sortTodos(list: Todo[]) {
   const key = (t: Todo) => [t.date, t.due].filter(Boolean).sort()[0] ?? '9999';
-  return list.sort((a, b) => overdue(a) - overdue(b) || b.priority - a.priority || key(a).localeCompare(key(b)));
+  return list.sort((a, b) => b.priority - a.priority || key(a).localeCompare(key(b)));
 }
 
 function scheduleLine(s: Schedule, today: string) {
@@ -92,7 +89,7 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
       .select('title, type, status, completed, priority, date, due_date, project_id')
       .eq('user_id', userId)
       .in('type', ['todo', 'education'])
-      .or(`date.lte.${today},due_date.lte.${today}`),
+      .or(`date.eq.${today},due_date.eq.${today}`),
     db.from('items')
       .select('title, status, completed, date, time, end_date')
       .eq('user_id', userId)
@@ -119,7 +116,7 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
       if (isArchived(t.status as string)) continue;
       const date = (t.planned as string) || null;
       const due = (t.deadline as string) || null;
-      if (!onOrBefore(date, today) && !onOrBefore(due, today)) continue;
+      if (date !== today && due !== today) continue;
       todos.push({ title: String(t.label ?? ''), priority: normPrio(t.priority), date, due });
     }
   }
@@ -130,13 +127,12 @@ async function loadUser(db: ReturnType<typeof createClient>, userId: string, tod
     // 이어지는 일정·종일 일정 먼저, 그 다음 시간순
     .sort((a, b) => (a.date === today ? a.time : '').localeCompare(b.date === today ? b.time : ''));
 
-  return { todos: sortTodos(todos, today), schedules };
+  return { todos: sortTodos(todos), schedules };
 }
 
-// 본문 순서(사용자 요청): ① 오늘 일정 ② 오늘 할 일 **전부**(중요도순) ③ 지난 할 일은 **개수만**
+// 본문 순서(사용자 요청): ① 오늘 일정 ② 오늘 할 일 **전부**(중요도순)
 //   📅 10:00 회의 · 14:00 치과
 //   오늘: 메일 · 운동 · 장보기 · 빨래
-//   지난 할 일 3개
 // 보낼 수 있는 양(약 4KB)은 넉넉하다. 접힌 알림에선 뒤가 잘리지만 펼치면 다 보인다 — 사용자가 이쪽을 골랐다.
 // 매시 알림의 일정은 **아직 안 지난 것만**(종일·이어지는 일정은 계속) — 지나간 회의를 다시 알릴 필요가 없다.
 // 매시 알림을 보낼지는 여전히 '남은 할 일이 있는가'로만 정한다(일정만 남았으면 안 보냄).
@@ -148,14 +144,9 @@ function buildMessage(hour: number, today: string, todos: Todo[], schedules: Sch
   const sched = briefing
     ? schedules
     : schedules.filter(s => s.date !== today || !s.time || s.time >= nowHHMM);
-  const isOverdue = (t: Todo) => [t.date, t.due].some(d => d && d < today);
-  const todayTodos = todos.filter(t => !isOverdue(t));
-  const overdueTodos = todos.filter(isOverdue);
-
   const lines: string[] = [];
   if (sched.length) lines.push('📅 ' + sched.map(s => scheduleLine(s, today)).join(' · '));
-  if (todayTodos.length) lines.push('오늘: ' + todayTodos.map(t => t.title).join(' · '));
-  if (overdueTodos.length) lines.push(`지난 할 일 ${overdueTodos.length}개`);
+  if (todos.length) lines.push('오늘: ' + todos.map(t => t.title).join(' · '));
 
   const head = [
     sched.length ? `일정 ${sched.length}개` : null,
