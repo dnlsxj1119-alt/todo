@@ -3,7 +3,7 @@ import { formatMonthYear } from '../utils/dateUtils';
 
 // 달 제목을 누르면 뜨는 '연도 + 12달' 창 — 원하는 달로 한 번에 간다.
 // ‹ › 만 있을 땐 7달 전을 보려면 일곱 번 눌러야 했다.
-export default function MonthPicker({ value, onChange, suffix = '' }) {
+export default function MonthPicker({ value, onChange, suffix = '', extra }) {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(value.getFullYear());
   const wrapRef = useRef(null);
@@ -64,6 +64,11 @@ export default function MonthPicker({ value, onChange, suffix = '' }) {
               );
             })}
           </div>
+          {extra && (
+            <button type="button" className="month-picker-extra" onClick={() => { setOpen(false); extra.onClick(); }}>
+              {extra.label}
+            </button>
+          )}
         </div>
       )}
     </div>

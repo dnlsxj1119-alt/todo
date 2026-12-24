@@ -3329,3 +3329,41 @@ input, textarea, select { font-family: inherit; }
 @media (max-width: 600px) {
   .cal-holiday { font-size: 8px; margin-bottom: 2px; }
 }
+
+/* 휴대폰 월간 달력 — 꾹 눌러서 옮기기 (useTouchDrag) */
+.touch-drag-ghost {
+  position: fixed; top: 0; left: 0; z-index: 1000; pointer-events: none;
+  max-width: 180px; padding: 6px 12px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; color: #fff; background: var(--purple-mid);
+  box-shadow: var(--shadow-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chip--touch-dragging { opacity: 0.35; }
+@media (hover: none) {
+  /* 길게 누를 때 글자 선택·돋보기·메뉴가 뜨지 않게 */
+  .calendar-view .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
+
+/* 휴대폰 월간 달력 제목 줄은 한 줄 — 생일 버튼은 달 고르기 창 안으로 */
+.month-picker-extra { display: none; }
+@media (max-width: 600px) {
+  .cal-birthday-btn { display: none; }
+  .month-picker-extra {
+    display: block; width: 100%; margin-top: 8px; padding: 11px 0; min-height: 40px;
+    font-size: 13px; font-weight: 600; color: var(--text-secondary);
+    background: var(--bg); border-radius: var(--radius-sm);
+  }
+}
+@media (max-width: 390px) {
+  /* 작은 폰(360~375px)에서도 '오늘 · 노션 ✎ · 모두 보이기'가 한 줄에 들어오게 */
+  .calendar-view .cal-nav { padding-left: 4px; padding-right: 4px; }
+  .calendar-view .cal-title-group { gap: 3px; }
+}
+
+/* 휴대폰 주간 달력 — 오늘이 아닌 날의 습관은 '2/5 ▾' 한 줄로 접는다 */
+.agenda-habit-fold {
+  min-height: 30px; padding: 2px 10px; border-radius: 10px;
+  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text-secondary); background: var(--bg);
+}
+.agenda-habit-fold--full { color: #3B6D11; }
+.agenda-row:has(.agenda-habit-fold) .agenda-slot { padding-top: 7px; }

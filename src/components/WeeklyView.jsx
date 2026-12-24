@@ -1,4 +1,4 @@
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo, useRef, Fragment } from 'react';
 import {
   getWeekDays, getWeekStart, toDateString, isToday, formatWeekRange,
   TIME_SLOTS, TIME_SLOT_ORDER, DAY_NAMES_WEEK,
@@ -11,6 +11,8 @@ import { SpanChip, BirthdayChip } from './CalendarView';
 import { buildBirthdayMap } from '../utils/birthdays';
 import { holidayLabel } from '../utils/holidays';
 import { useHolidayMap } from '../hooks/useHolidayMap';
+import { useDayKeys } from '../hooks/useDayKeys';
+import { useScrollToToday } from '../hooks/useScrollToToday';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
 import TodoPanel from './TodoPanel';
@@ -260,6 +262,13 @@ export default function WeeklyView({
   const [dragOverCell, setDragOverCell] = useState(null);
   const [dragItemType, setDragItemType] = useState(null);
   const days = getWeekDays(currentWeek);
+  const agendaRef = useRef(null);
+  // 휴대폰 아젠다: 습관은 오늘만 다 보이고 다른 날은 '2/5' 한 줄로 접는다 — 7일 내내 펼치면 너무 길었다.
+  // 눌러서 펼친 날짜만 기억한다 (화면을 나갔다 오면 다시 접힌다).
+  const [openHabitDays, setOpenHabitDays] = useState({});
+  const toggleHabitDay = (ds) => setOpenHabitDays(prev => ({ ...prev, [ds]: !prev[ds] }));
+  const { today: todayKey } = useDayKeys();
+  useScrollToToday(agendaRef, toDateString(currentWeek), todayKey);
 
   // 이 주에서 아직 완료 안 한 할일 → 날짜를 지워 할일 패널의 '미정'으로 (수동 버튼)
   const weekDateSet = new Set(days.map(d => toDateString(d)));
@@ -615,7 +624,7 @@ export default function WeeklyView({
       </div>
 
       {/* 모바일 전용: 요일별 아젠다 (그리드는 CSS로 숨김) */}
-      <div className="week-agenda">
+      <div className="week-agenda" ref={agendaRef}>
         {days.map((day, i) => {
           const ds = toDateString(day);
           const today = isToday(day);
@@ -641,6 +650,8 @@ export default function WeeklyView({
             slotGoogle: googleEvents.filter(e => !e.allDay && getTimeSlotFromTime(e.time) === slot.key),
           }));
           const dayHabits = habits?.filter(h => habitAppliesToDate(h, ds)) ?? [];
+          const habitsOpen = today || !!openHabitDays[ds];
+          const habitDone = dayHabits.filter(h => h.completedDates.includes(ds)).length;
           const hasAll = dayBirthdays.length > 0 || dayDeadlines.length > 0 || allRow.length > 0 || googleAllDay.length > 0;
           const isEmpty = !hasAll && !dayHabits.length
             && slotRows.every(r => !r.slotItems.length && !r.slotGoogle.length);
@@ -667,7 +678,18 @@ export default function WeeklyView({
                     <div className="agenda-row">
                       <span className="agenda-slot">습관</span>
                       <div className="agenda-chips agenda-chips--habit">
-                        {dayHabits.map(habit => {
+                        {!today && (
+                          <button
+                            type="button"
+                            className={`agenda-habit-fold ${habitDone === dayHabits.length ? 'agenda-habit-fold--full' : ''}`}
+                            onClick={() => toggleHabitDay(ds)}
+                            aria-expanded={habitsOpen}
+                            aria-label={`습관 ${dayHabits.length}개 중 ${habitDone}개 완료, ${habitsOpen ? '접기' : '펼치기'}`}
+                          >
+                            {habitDone}/{dayHabits.length} <span aria-hidden="true">{habitsOpen ? '▴' : '▾'}</span>
+                          </button>
+                        )}
+                        {habitsOpen && dayHabits.map(habit => {
                           const done = habit.completedDates.includes(ds);
                           return (
                             <div

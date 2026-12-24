@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { getMonthGrid, toDateString, isToday, DAY_NAMES } from '../utils/dateUtils';
 import { buildDeadlineMap } from '../utils/deadlines';
 import { buildProjectSpans, hasProjectSpan } from '../utils/projectSpans';
@@ -7,8 +7,12 @@ import { habitDayStats } from '../utils/habitStats';
 import { buildBirthdayMap, birthdayLabel } from '../utils/birthdays';
 import { holidayLabel } from '../utils/holidays';
 import { useHolidayMap } from '../hooks/useHolidayMap';
+import { useTouchDrag } from '../hooks/useTouchDrag';
 import TodoPanel from './TodoPanel';
 import MonthPicker from './MonthPicker';
+
+// 터치만 되는 기기에선 브라우저의 HTML5 드래그를 끈다 — 길게 누르기를 가로채 useTouchDrag 가 끊긴다
+const TOUCH_ONLY = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
 
 const TYPE_COLOR = {
   todo:      'chip--purple',
@@ -16,7 +20,7 @@ const TYPE_COLOR = {
   schedule:  'chip--green',
 };
 
-function ItemChip({ item, onClick, onToggle, onDragStart }) {
+function ItemChip({ item, dateStr, onClick, onToggle, onDragStart }) {
   const timeEl = !item._isCont && item.time && <span className="chip-time">{item.time}</span>;
   const titleEl = <span className="chip-title">{item._isCont ? `↩ ${item.title}` : item.title}</span>;
   // 이어짐(↩) 칩은 시작일 칩을 끌어야 하므로 드래그 대상이 아니다
@@ -25,7 +29,9 @@ function ItemChip({ item, onClick, onToggle, onDragStart }) {
     <div
       className={`chip ${TYPE_COLOR[item.type]} ${item.completed ? 'chip--done' : ''} ${item.status === 'cancelled' ? 'chip--cancelled' : ''} ${canDrag ? 'chip--draggable' : ''}`}
       onClick={(e) => { e.stopPropagation(); onClick(item); }}
-      draggable={canDrag}
+      draggable={canDrag && !TOUCH_ONLY}
+      data-drag-id={canDrag && dateStr ? item.id : undefined}
+      data-drag-from={canDrag ? dateStr : undefined}
       onDragStart={canDrag ? (e) => {
         e.dataTransfer.setData('itemId', String(item.id));
         e.dataTransfer.effectAllowed = 'move';
@@ -68,7 +74,7 @@ function isSpanItem(it) {
 // 제목은 시작일과 **주가 바뀐 첫 칸**에만 붙인다(안 붙이면 다음 주 줄이 이름 없는 막대가 된다).
 // 주간뷰 '전체' 행도 같은 막대를 쓴다.
 // 카테고리(시작일~마감 기한) 막대도 같은 컴포넌트로 그린다: 체크 대신 🏁, 카테고리 색, 드래그 없음.
-export function SpanChip({ slot, onClick, onToggle, onDragStart }) {
+export function SpanChip({ slot, dateStr, onClick, onToggle, onDragStart }) {
   const { item, isStart, isEnd, labeled } = slot;
   const isProject = !!item._project;
   const canDrag = !!onDragStart && isStart && !isProject;
@@ -87,7 +93,9 @@ export function SpanChip({ slot, onClick, onToggle, onDragStart }) {
       className={cls}
       style={projectStyle}
       onClick={(e) => { e.stopPropagation(); onClick(item); }}
-      draggable={canDrag}
+      draggable={canDrag && !TOUCH_ONLY}
+      data-drag-id={canDrag && dateStr ? item.id : undefined}
+      data-drag-from={canDrag ? dateStr : undefined}
       onDragStart={canDrag ? (e) => {
         e.dataTransfer.setData('itemId', String(item.id));
         e.dataTransfer.effectAllowed = 'move';
@@ -243,10 +251,12 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
     else removeStored(NOTION_URL_KEY);
     setEditingNotion(false);
   };
-  // 항목을 다른 날짜 칸으로 끌어다 옮기기 (데스크톱 전용 — 터치에선 HTML5 드래그가 동작하지 않음)
+  // 항목을 다른 날짜 칸으로 끌어다 옮기기 — PC 는 HTML5 드래그, 휴대폰은 꾹 눌러서(useTouchDrag)
   const [dragInfo, setDragInfo] = useState(null); // { id, from(날짜 또는 'panel'), type }
   const [dragOverDate, setDragOverDate] = useState(null);
   const endDrag = () => { setDragInfo(null); setDragOverDate(null); };
+  const rootRef = useRef(null);
+  useTouchDrag(rootRef, { enabled: !!onMoveItem, onOver: setDragOverDate, onDrop: onMoveItem });
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
@@ -322,12 +332,17 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
   }, [items, projects, grid, filterType]);
 
   return (
-    <div className="calendar-view" onDragEnd={endDrag}>
+    <div className="calendar-view" ref={rootRef} onDragEnd={endDrag}>
       {/* Header */}
       <div className="cal-nav">
         <button className="nav-btn" onClick={prevMonth} aria-label="이전 달">‹</button>
         <div className="cal-title-group">
-          <MonthPicker value={currentMonth} onChange={setCurrentMonth} />
+          <MonthPicker
+            value={currentMonth}
+            onChange={setCurrentMonth}
+            // 휴대폰은 제목 줄이 두 줄로 넘쳐서 생일 버튼을 이 창 안으로 옮겼다 (PC 는 제목 줄에 그대로)
+            extra={onOpenBirthdays && { label: '🎂 생일 관리', onClick: onOpenBirthdays }}
+          />
           {!isCurrentMonth && <button className="today-btn" onClick={goToday}>오늘</button>}
 
           {/* 노션 페이지 — 한 번 누르면 바로 새 탭으로 열린다 (a 태그라 중간 단계가 없다) */}
@@ -357,8 +372,8 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
             <button className="cal-notion" onClick={() => setEditingNotion(true)}>🔗 노션 연결</button>
           )}
           {onOpenBirthdays && (
-            <button className="cal-notion" onClick={onOpenBirthdays} aria-label="생일 관리">
-              🎂<span className="cal-done-toggle-long"> 생일</span>
+            <button className="cal-notion cal-birthday-btn" onClick={onOpenBirthdays}>
+              🎂 생일
             </button>
           )}
           {/* 휴대폰은 제목 줄이 좁아 '한 일'을 뺀 짧은 글자로 */}
@@ -459,6 +474,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
           return (
             <div
               key={ds}
+              data-drop-date={ds}
               className={`cal-cell ${!isCurrentMonth ? 'cal-cell--other' : ''} ${today ? 'cal-cell--today' : ''} ${dow === 0 || holiday ? 'cal-cell--sun' : dow === 6 ? 'cal-cell--sat' : ''} ${isDragOver ? 'cal-cell--drag-over' : ''}`}
               onClick={() => onDayClick(ds)}
               onDragOver={onMoveItem ? (e) => {
@@ -500,6 +516,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
                   ? <SpanChip
                       key={`span-${slot.item.id}`}
                       slot={slot}
+                      dateStr={ds}
                       onClick={(it) => (it._project ? onProjectClick?.(it._project) : onItemClick(it))}
                       onToggle={onToggle}
                       onDragStart={onMoveItem ? (it) => setDragInfo({ id: it.id, from: ds, type: it.type }) : undefined}
@@ -521,6 +538,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
                     : <ItemChip
                         key={`${entry.data.id}-${ds}`}
                         item={entry.data}
+                        dateStr={ds}
                         onClick={onItemClick}
                         onToggle={onToggle}
                         onDragStart={onMoveItem ? (it) => setDragInfo({ id: it.id, from: ds, type: it.type }) : undefined}
