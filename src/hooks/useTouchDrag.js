@@ -5,6 +5,7 @@ const SLOP_PX = 10;    // 그 전에 이보다 움직이면 스크롤로 본다
 
 // 터치 기기의 '꾹 눌러서 옮기기'. HTML5 드래그는 휴대폰 터치에서 제대로 동작하지 않아 직접 만든다.
 // 끌 칩엔 data-drag-id / data-drag-from, 놓을 칸엔 data-drop-date 를 붙인다.
+// 할일 패널의 행(data-drag-from="panel")을 끌 땐 .touch-drag-from-panel 이 붙어, 휴대폰에선 패널이 숨고 달력이 다 보인다.
 // - onOver(date|null): 손가락 아래 칸이 바뀔 때 (원래 있던 칸이면 null)
 // - onDrop(id, date): 다른 날짜 칸에 놓았을 때
 export function useTouchDrag(rootRef, { enabled, onOver, onDrop }) {
@@ -14,7 +15,7 @@ export function useTouchDrag(rootRef, { enabled, onOver, onDrop }) {
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !enabled) return;
-    let drag = null; // { id, from, chip, x, y, timer, ghost, over }
+    let drag = null; // { id, from, chip, x, y, timer, ghost, over, moved, scroller, scrollTop }
 
     const moveGhost = (x, y) => {
       // 손가락에 가리지 않게 살짝 위로, 화면 밖으로는 안 나가게
@@ -33,11 +34,16 @@ export function useTouchDrag(rootRef, { enabled, onOver, onDrop }) {
     const begin = () => {
       const ghost = document.createElement('div');
       ghost.className = 'touch-drag-ghost';
-      ghost.textContent = drag.chip.querySelector('.chip-title')?.textContent ?? '';
+      ghost.textContent = drag.chip.querySelector('.chip-title, .card-title')?.textContent ?? '';
       document.body.appendChild(ghost);
       drag.ghost = ghost;
       drag.chip.classList.add('chip--touch-dragging');
       moveGhost(drag.x, drag.y);
+      if (drag.from === 'panel') {
+        drag.scroller = root.closest('.main-content');
+        drag.scrollTop = drag.scroller?.scrollTop ?? 0;
+        root.classList.add('touch-drag-from-panel');
+      }
       navigator.vibrate?.(15);
     };
     const finish = () => {
@@ -46,6 +52,8 @@ export function useTouchDrag(rootRef, { enabled, onOver, onDrop }) {
       drag.chip.classList.remove('chip--touch-dragging');
       if (drag.ghost) {
         drag.ghost.remove();
+        root.classList.remove('touch-drag-from-panel');
+        if (drag.scroller) drag.scroller.scrollTop = drag.scrollTop; // 패널에서 보던 자리로
         cb.current.onOver(null);
       }
       drag = null;
@@ -69,7 +77,9 @@ export function useTouchDrag(rootRef, { enabled, onOver, onDrop }) {
       }
       e.preventDefault(); // 끄는 동안 화면·칸이 같이 스크롤되지 않게
       moveGhost(x, y);
-      setOver(x, y);
+      // 패널이 숨으면 손가락 밑에 바로 날짜 칸이 온다 — 누르기만 하고 떼도 옮겨지지 않게, 움직인 뒤부터 칸을 잡는다
+      if (Math.hypot(x - drag.x, y - drag.y) > SLOP_PX) drag.moved = true;
+      if (drag.moved) setOver(x, y);
     };
     const onEnd = (e) => {
       if (!drag) return;

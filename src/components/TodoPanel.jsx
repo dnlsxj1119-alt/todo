@@ -46,7 +46,7 @@ function QuickAdd({ onAdd }) {
   );
 }
 
-function PanelRow({ r, today, onItemClick, onToggle, onOpenList, onDragStart }) {
+function PanelRow({ r, today, onItemClick, onToggle, onOpenList, onDragStart, touchDrag }) {
   const isItem = r.kind === 'item';
   // 놓친 이유가 된 날짜: 계획일이 지났으면 계획일, 마감일만 지났으면 📕 마감일
   const dateLabel = r.expected && r.expected < today ? mdLabel(r.expected)
@@ -57,7 +57,10 @@ function PanelRow({ r, today, onItemClick, onToggle, onOpenList, onDragStart }) 
     <div
       className={`week-card ${color} tp-row ${isItem ? '' : 'tp-row--task'}`}
       style={r.cat ? { borderLeftColor: r.cat.color } : undefined}
-      draggable={isItem}
+      // 터치로 끄는 화면(월간)에선 브라우저 드래그를 끄고 useTouchDrag 가 맡는다
+      draggable={isItem && !touchDrag}
+      data-drag-id={isItem ? r.raw.id : undefined}
+      data-drag-from={isItem ? 'panel' : undefined}
       onDragStart={isItem ? (e) => onDragStart?.(e, r.raw) : undefined}
       onClick={() => (isItem ? onItemClick(r.raw) : onOpenList?.())}
       title={[r.title, r.cat?.name, isItem ? '날짜 칸으로 끌어다 놓으면 그 날로 잡혀요' : '카테고리 안의 할일 — 누르면 목록에서 열려요']
@@ -79,7 +82,7 @@ function PanelRow({ r, today, onItemClick, onToggle, onOpenList, onDragStart }) 
 export default function TodoPanel({
   items = [], projects = [], filterType,
   onItemClick, onToggle, onAddItem, onUpdateItem, onSaveProject, onOpenList,
-  onRowDragStart, canDrop, onDropItem,
+  onRowDragStart, canDrop, onDropItem, touchDrag = false,
 }) {
   const dayKeys = useDayKeys();
   const [narrow] = useState(isNarrowScreen);
@@ -178,7 +181,7 @@ export default function TodoPanel({
     ));
     onSaveProject(p.id, { ...p, tasks });
   };
-  const rowProps = { today: dayKeys.today, onItemClick, onToggle: completeRow, onOpenList, onDragStart: onRowDragStart };
+  const rowProps = { today: dayKeys.today, onItemClick, onToggle: completeRow, onOpenList, onDragStart: onRowDragStart, touchDrag };
 
   return (
     <>

@@ -29,7 +29,7 @@ function ItemChip({ item, dateStr, onClick, onToggle, onDragStart }) {
     <div
       className={`chip ${TYPE_COLOR[item.type]} ${item.completed ? 'chip--done' : ''} ${item.status === 'cancelled' ? 'chip--cancelled' : ''} ${canDrag ? 'chip--draggable' : ''}`}
       onClick={(e) => { e.stopPropagation(); onClick(item); }}
-      draggable={canDrag && !TOUCH_ONLY}
+      draggable={canDrag && !(TOUCH_ONLY && dateStr)}
       data-drag-id={canDrag && dateStr ? item.id : undefined}
       data-drag-from={canDrag ? dateStr : undefined}
       onDragStart={canDrag ? (e) => {
@@ -93,7 +93,7 @@ export function SpanChip({ slot, dateStr, onClick, onToggle, onDragStart }) {
       className={cls}
       style={projectStyle}
       onClick={(e) => { e.stopPropagation(); onClick(item); }}
-      draggable={canDrag && !TOUCH_ONLY}
+      draggable={canDrag && !(TOUCH_ONLY && dateStr)}
       data-drag-id={canDrag && dateStr ? item.id : undefined}
       data-drag-from={canDrag ? dateStr : undefined}
       onDragStart={canDrag ? (e) => {
@@ -389,6 +389,7 @@ export default function CalendarView({ currentMonth, setCurrentMonth, items = []
         {todoPanel && (
           <TodoPanel
             {...todoPanel}
+            touchDrag={TOUCH_ONLY && !!onMoveItem}
             onRowDragStart={onMoveItem ? (e, item) => {
               e.dataTransfer.setData('itemId', String(item.id));
               e.dataTransfer.effectAllowed = 'move';

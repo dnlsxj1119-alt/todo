@@ -3338,9 +3338,17 @@ input, textarea, select { font-family: inherit; }
   box-shadow: var(--shadow-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chip--touch-dragging { opacity: 0.35; }
+@media (max-width: 600px) {
+  /* 패널 할일을 끄는 동안은 패널을 숨기고 6주를 한 화면에 — 패널이 펼쳐져 있으면 달력이 아래로 밀려 놓을 칸이 안 보인다.
+     display:none 이어도 터치는 처음 누른 요소로 계속 온다 */
+  .calendar-view.touch-drag-from-panel:has(.todo-panel-pane) { height: 100%; overflow: hidden; }
+  .calendar-view.touch-drag-from-panel:has(.todo-panel-pane) .todo-panel-pane { display: none; }
+  .calendar-view.touch-drag-from-panel:has(.todo-panel-pane) .cal-body { overflow: hidden; }
+  .calendar-view.touch-drag-from-panel:has(.todo-panel-pane) .cal-main { flex: 1; height: auto; }
+}
 @media (hover: none) {
   /* 길게 누를 때 글자 선택·돋보기·메뉴가 뜨지 않게 */
-  .calendar-view .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .calendar-view .chip, .calendar-view .tp-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 }
 
 /* 휴대폰 월간 달력 제목 줄은 한 줄 — 생일 버튼은 달 고르기 창 안으로 */
