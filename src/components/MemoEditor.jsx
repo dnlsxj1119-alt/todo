@@ -127,15 +127,19 @@ const uniqueIds = new Plugin({
   },
 });
 
-// 줄 맨 앞에 [] 를 치고 띄어쓰면 체크박스, > 를 치고 띄어쓰면 토글. 한글 자판·휴대폰은 글자가 묶여 들어와서 키가 아니라 결과를 보고 바꾼다.
+// 줄 맨 앞에 [] 를 치면 바로 체크박스, > 를 치고 띄어쓰면 토글. 한글 자판·휴대폰은 글자가 묶여 들어와서 키가 아니라 결과를 보고 바꾼다.
 const shortcuts = new Plugin({
   appendTransaction(trs, _old, state) {
     if (!trs.some(t => t.docChanged) || trs.some(t => t.getMeta('history$') || t.getMeta('fromOutside'))) return null;
     const { $from } = state.selection;
     if ($from.index(0) === 0) return null;
-    const mark = $from.parent.textContent.match(/^(>|\[ ?\])[ \u00a0]/)?.[0];
-    if (!mark || $from.parentOffset < mark.length) return null;
-    const { attrs } = $from.parent;
+    const { attrs, textContent } = $from.parent;
+    // [] 는 닫는 순간 바뀐다. 습관처럼 이어 친 띄어쓰기는 체크박스 줄 맨 앞에 남기지 않는다
+    if (attrs.c !== null && $from.parentOffset === 1 && /^[ \u00a0]/.test(textContent)) {
+      return state.tr.delete($from.start(), $from.start() + 1);
+    }
+    const mark = textContent.match(/^(>[ \u00a0]|\[ ?\][ \u00a0]?)/)?.[0];
+    if (!mark || $from.parentOffset < mark.trimEnd().length) return null;
     const next = mark[0] === '>' ? { ...attrs, c: null, g: attrs.g ?? true } : { ...attrs, c: attrs.c ?? false, g: null };
     return state.tr.delete($from.start(), $from.start() + mark.length).setNodeMarkup($from.before(), null, next);
   },
