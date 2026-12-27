@@ -21,12 +21,10 @@ class ErrorBoundary extends Component {
 }
 import { useProjects } from './hooks/useProjects';
 import { useHabits } from './hooks/useHabits';
-import { useMonthlyGoals } from './hooks/useMonthlyGoals';
-import { useGoals } from './hooks/useGoals';
 import { useBirthdays } from './hooks/useBirthdays';
 import { useMemos } from './hooks/useMemos';
 import { useDailyReflections } from './hooks/useDailyReflections';
-import { getWeekStart, toDateString, getMonthKey, addDays, getTimeSlotFromTime, SLOT_START_H, shiftTimes } from './utils/dateUtils';
+import { getWeekStart, toDateString, addDays, getTimeSlotFromTime, SLOT_START_H, shiftTimes } from './utils/dateUtils';
 import { readStored, writeStored } from './utils/safeStorage';
 import MemoView from './components/MemoView';
 import CalendarView from './components/CalendarView';
@@ -35,11 +33,11 @@ import ListView from './components/ListView';
 import CategoryModal from './components/CategoryModal';
 // ProjectsView(구 프로젝트 탭)는 목록 뷰 카테고리로 대체됨 — 필요 시 복구
 import HabitTracker from './components/HabitTracker';
-import MonthlyGoalsView from './components/MonthlyGoalsView';
-import GoalsView from './components/GoalsView';
 import DailyReflectionView from './components/DailyReflectionView';
 // InterviewView(💼 면접 준비 탭)는 면접(11/20)이 끝나 껐다 — 화면·훅 파일과 interview_checklist 테이블(체크 기록)은
 // 그대로 둬서, 다시 필요하면 nav 버튼·useInterviewChecklist·렌더 분기만 되살리면 된다
+// GoalsView·MonthlyGoalsView(🎯 이번달 목표 탭)도 사용자 요청으로 화면에서만 뺐다 — 파일·훅(useGoals, useMonthlyGoals)과
+// goals·monthly_goals 테이블의 기록은 그대로 있으니, 같은 방법으로 되살릴 수 있다
 import ReflectionEditorModal from './components/ReflectionEditorModal';
 import ItemModal from './components/ItemModal';
 import BirthdayModal from './components/BirthdayModal';
@@ -64,7 +62,7 @@ function SidebarToggleIcon() {
 }
 
 const ACTIVE_TAB_KEY = 'activeTab';
-const TAB_KEYS = ['memo', 'calendar', 'week', 'list', 'habits', 'goals', 'reflection'];
+const TAB_KEYS = ['memo', 'calendar', 'week', 'list', 'habits', 'reflection'];
 
 const OPENED_KEY = 'flowOpened';
 function isFreshOpen() {
@@ -90,9 +88,6 @@ export default function App() {
   useEffect(() => { writeStored(ACTIVE_TAB_KEY, activeTab); }, [activeTab]);
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [currentWeek, setCurrentWeek] = useState(() => getWeekStart(new Date()));
-  const [goalsMonth, setGoalsMonth] = useState(() => new Date());
-  // 예전 '이번달 목표'(주차x열 격자) 화면. 데이터를 지우지 않았으므로 언제든 볼 수 있게 남겨 둔다.
-  const [showLegacyGoals, setShowLegacyGoals] = useState(false);
   const [reflectionMonth, setReflectionMonth] = useState(() => new Date());
   const [reflectionModalDate, setReflectionModalDate] = useState(null);
   const [filterType, setFilterType] = useState(null);
@@ -160,25 +155,11 @@ export default function App() {
   }, [runGoogleAutoSync]);
   const { projects, addProject, updateProject, deleteProject, completeProject, uncompleteProject, reorderProjects } = useProjects(userId);
   const { habits, archivedHabits, addHabit, updateHabit, deleteHabit, toggleHabitDate, reorderHabits, archiveHabit, restoreHabit, pauseHabit, resumeHabit } = useHabits(userId);
-  const { getForMonth: getMonthlyGoal, updateNotes: updateGoalNotes, addItem: addGoalItem, toggleItem: toggleGoalItem, deleteItem: deleteGoalItem, editItem: editGoalItem, reorderItems: reorderGoalItems } = useMonthlyGoals(userId);
-  const { goals, ready: goalsReady, addGoal, updateGoal, deleteGoal, setGoalDone } = useGoals(userId);
   const { birthdays, ready: birthdaysReady, addBirthdays, updateBirthday, deleteBirthday } = useBirthdays(userId);
   const memoStore = useMemos(userId);
   const openBirthdays = useCallback(() => setBirthdayModalOpen(true), []);
   const closeBirthdays = useCallback(() => setBirthdayModalOpen(false), []);
 
-  // 목표에서 바로 할일을 만들어 오늘 계획으로 꽂는다 ('적어두고 끝'을 막는 동작).
-  // 연결한 프로젝트가 있으면 그 카테고리로 넣어, 완료하면 목표의 '쌓인 것'에 그대로 잡힌다.
-  const sendGoalToTodo = useCallback((goal) => {
-    addItem({
-      type: 'todo',
-      title: goal.title,
-      date: toDateString(new Date()),
-      timeSlot: 'all',
-      projectId: goal.projectId ?? null,
-    });
-    setActiveTab('list');
-  }, [addItem]);
   const {
     getForDate: getReflection,
     addLearning, editLearning, deleteLearning,
@@ -347,14 +328,6 @@ export default function App() {
           >
             <span className="nav-icon">🎯</span>
             <span className="nav-label">습관 트래커</span>
-          </button>
-          <button
-            className={`nav-item ${activeTab === 'goals' ? 'nav-item--active' : ''}`}
-            onClick={() => setActiveTab('goals')}
-            title="이번달 목표"
-          >
-            <span className="nav-icon">📝</span>
-            <span className="nav-label">이번달 목표</span>
           </button>
           <button
             className={`nav-item ${activeTab === 'reflection' ? 'nav-item--active' : ''}`}
@@ -559,40 +532,6 @@ export default function App() {
             onPause={pauseHabit}
             onResume={resumeHabit}
           />
-        ) : activeTab === 'goals' ? (
-          showLegacyGoals ? (
-            <>
-              <div className="gv-back">
-                예전 &lsquo;이번달 목표&rsquo; — 적어둔 내용은 그대로 있습니다.
-                <button onClick={() => setShowLegacyGoals(false)}>새 목표 화면으로</button>
-              </div>
-              <MonthlyGoalsView
-                currentMonth={goalsMonth}
-                setCurrentMonth={setGoalsMonth}
-                goal={getMonthlyGoal(getMonthKey(goalsMonth))}
-                onUpdateNotes={updateGoalNotes}
-                onAddItem={addGoalItem}
-                onToggleItem={toggleGoalItem}
-                onDeleteItem={deleteGoalItem}
-                onEditItem={editGoalItem}
-                onReorderItems={reorderGoalItems}
-              />
-            </>
-          ) : (
-            <GoalsView
-              goals={goals}
-              ready={goalsReady}
-              projects={projects}
-              habits={habits}
-              items={items}
-              onAddGoal={addGoal}
-              onUpdateGoal={updateGoal}
-              onDeleteGoal={deleteGoal}
-              onSetGoalDone={setGoalDone}
-              onSendToTodo={sendGoalToTodo}
-              onOpenLegacy={() => setShowLegacyGoals(true)}
-            />
-          )
         ) : activeTab === 'reflection' ? (
           <DailyReflectionView
             currentMonth={reflectionMonth}
