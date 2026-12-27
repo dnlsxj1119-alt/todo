@@ -183,7 +183,7 @@ export function useMemos(userId) {
   const updateMemo = useCallback((id, patch) => {
     if (!ref.current.some(m => m.id === id)) return;
     apply(prev => prev.map(m => m.id === id
-      ? { ...m, ...(typeof patch === 'function' ? patch(m) : patch), updatedAt: new Date().toISOString() }
+      ? { ...m, updatedAt: new Date().toISOString(), ...(typeof patch === 'function' ? patch(m) : patch) }
       : m));
     push(id);
   }, [apply, push]);

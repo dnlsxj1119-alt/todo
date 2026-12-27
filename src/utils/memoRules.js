@@ -136,7 +136,8 @@ export function resolveLines(lines, itemsById) {
     if (l.itemId == null) return { ...l, date: null };
     const item = itemsById.get(l.itemId);
     if (!item) return { ...l, itemId: null, date: null };
-    return { ...l, t: item.title, c: !!item.completed, date: item.date || null };
+    const same = l.t.trim() === item.title; // 제목이 달력에서 바뀌었으면 서식(m) 위치가 안 맞으니 버린다
+    return { ...l, t: same ? l.t : item.title, m: same ? l.m : undefined, c: !!item.completed, date: item.date || null };
   });
 }
 
