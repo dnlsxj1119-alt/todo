@@ -100,6 +100,14 @@ export function readMemoDate(text, today) {
 // 적어 두고 다시 안 보게 되는 문제 때문에 도입. 책·공부는 간격을 늘려 세 번, 나머지는 일주일 뒤 한 번.
 const REVIEW_STEPS = { todo: [7], book: [1, 7, 30], study: [1, 7, 30], later: [7], misc: [7], none: [7] };
 export const REVIEW_PER_DAY = 3; // 밀려도 한꺼번에 쏟아지지 않게
+// 휴지통에 두는 기간. 지나면 앱을 열 때 완전히 지운다
+export const TRASH_DAYS = 30;
+const DAY = 86400000;
+export const trashDaysLeft = deletedAt => Math.max(1, Math.ceil((Date.parse(deletedAt) + TRASH_DAYS * DAY - Date.now()) / DAY));
+export const trashCutoff = () => new Date(Date.now() - TRASH_DAYS * DAY).toISOString();
+// 글도 연결된 할일도 없는 메모
+export const isBlank = lines => !lines.some(l => l.t?.trim() || l.itemId != null);
+
 export const SNOOZE_DAYS = [1, 3, 7];
 
 export function firstReview(category, today) {

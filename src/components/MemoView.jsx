@@ -6,6 +6,7 @@ import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import {
   MEMO_CATS, catRo, buildLearned, classifyMemo, memoWords, readMemoDate,
   firstReview, nextReview, reviewQueue, resolveLines, shortDate, SNOOZE_DAYS,
+  TRASH_DAYS, trashDaysLeft, isBlank,
 } from '../utils/memoRules';
 
 // ✏️ 메모 — 앱을 열면 바로 적고, 규칙으로 나뉘고, 지난 메모가 하루 3개까지 다시 나온다.
@@ -19,12 +20,13 @@ const newLine = (t = '', c = null) => ({ id: crypto.randomUUID(), t, c, itemId: 
 const asTasks = lines => lines.map((l, i) => (!l.t || l.c !== null || l.g != null || (i === 0 && lines.length > 1)) ? l : { ...l, c: false });
 
 export default function MemoView({ userId, store, items, onAddItem, onUpdateItem, onToggleItem, onDeleteItem, onMoveItem }) {
-  const { memos, ready, loaded, saveFailed, retrySave, getMemo, addMemo, updateMemo, deleteMemo } = store;
+  const { memos, trash, ready, loaded, saveFailed, retrySave, getMemo, addMemo, updateMemo, deleteMemo } = store;
   const { today } = useDayKeys();
   const [openId, setOpenId] = useState(undefined); // undefined = 아직 고르지 않음
   const [wide] = useState(() => window.matchMedia('(min-width: 701px)').matches);
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
+  const [inTrash, setInTrash] = useState(false);   // 목록 자리에 휴지통을 보여 주는 중
   const [sheet, setSheet] = useState(null);        // { memoId, lineId? } 날짜 고르기
   const [linking, setLinking] = useState(() => new Set()); // 할일로 만드는 중인 줄 id
   const [toast, setToast] = useState(null);
@@ -75,7 +77,7 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
   // itemId 가 이미 있으면 건너뛴다 — 목록에서 지운 할일을 메모가 되살리지 않게, 저장된 원본으로 본다.
   const linkTasks = (memoId) => {
     const memo = getMemo(memoId);
-    if (memo?.category !== 'todo') return Promise.resolve([]);
+    if (memo?.category !== 'todo' || memo.deletedAt) return Promise.resolve([]);
     return linkLines(memoId, memo.lines
       .filter(l => l.c !== null && l.t.trim() && l.itemId == null)
       .map(line => ({ line, date: (!line.c && readMemoDate(line.t, today)) || '' })));
@@ -147,11 +149,27 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
     const memo = memos.find(m => m.id === id);
     if (!memo) return;
     const linked = resolved.find(m => m.id === id).lines.some(l => l.itemId != null);
-    deleteMemo(id);
+    updateMemo(id, { deletedAt: new Date().toISOString() });
     setOpenId(null);
-    say(linked ? '메모를 삭제했습니다. 만들어 둔 할일은 남아 있습니다' : '메모를 삭제했습니다',
-      () => { addMemo(memo); setOpenId(id); });
+    say(linked ? '휴지통으로 옮겼습니다. 만들어 둔 할일은 남아 있습니다' : '휴지통으로 옮겼습니다',
+      () => { updateMemo(id, { deletedAt: null }); setOpenId(id); });
   };
+
+  // 비운 메모는 나갈 때 알아서 치운다 (사용자 요청). 열 때 글이 있었으면 그 글째로 휴지통에 넣어 되살릴 수 있게 한다
+  const settle = useRef(null);
+  settle.current = ({ id, lines }) => {
+    const memo = getMemo(id);
+    if (!memo || memo.deletedAt || !isBlank(memo.lines)) return;
+    if (isBlank(lines)) { deleteMemo(id); return; }
+    updateMemo(id, { lines, deletedAt: new Date().toISOString() });
+    say('내용을 모두 지운 메모를 휴지통으로 옮겼습니다', () => { updateMemo(id, { deletedAt: null }); setOpenId(id); });
+  };
+  const openedId = open?.id;
+  useEffect(() => {
+    if (!openedId) return;
+    const opened = { id: openedId, lines: getMemo(openedId)?.lines ?? [] };
+    return () => settle.current(opened);
+  }, [openedId, getMemo]);
 
   const pickDate = (date) => {
     const memo = resolved.find(m => m.id === sheet.memoId);
@@ -172,6 +190,11 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
 
   return (
     <div className={`memo-view ${open ? 'memo-view--open' : ''}`}>
+      {inTrash ? (
+        <Trash memos={trash} itemsById={itemsById} onBack={() => setInTrash(false)}
+          onRestore={(id) => { updateMemo(id, { deletedAt: null }); say('메모를 되살렸습니다'); }}
+          onErase={ids => ids.forEach(id => deleteMemo(id))} />
+      ) : (
       <section className="memo-side">
         <h1 className="memo-heading">메모</h1>
         {!ready && (
@@ -200,7 +223,11 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
           value={query} onChange={e => setQuery(e.target.value)} />
         <MemoList memos={resolved} filter={filter} query={query} today={today}
           openId={open?.id} loaded={loaded} onOpen={setOpenId} />
+        {trash.length > 0 && (
+          <button className="memo-trash-link" onClick={() => setInTrash(true)}>휴지통 <span>{trash.length}</span></button>
+        )}
       </section>
+      )}
 
       <section className="memo-main">
         {open ? (
@@ -353,6 +380,37 @@ function MemoList({ memos, filter, query, today, openId, loaded, onOpen }) {
       </div>
     );
   });
+}
+
+function Trash({ memos, itemsById, onBack, onRestore, onErase }) {
+  const erase = (ids, question) => { if (window.confirm(`${question} 되살릴 수 없습니다.`)) onErase(ids); };
+  return (
+    <section className="memo-side">
+      <button className="memo-trash-back" onClick={onBack}>‹ 메모</button>
+      <h1 className="memo-heading">휴지통</h1>
+      <p className="memo-trash-note">{memos.length ? `지운 메모는 ${TRASH_DAYS}일 동안 보관한 뒤 완전히 지웁니다.` : '휴지통이 비어 있습니다.'}</p>
+      {memos.map((m) => {
+        const [title, ...rest] = resolveLines(m.lines, itemsById).map(l => l.t);
+        const name = title || rest.find(Boolean) || '제목 없음';
+        return (
+          <details key={m.id} className="memo-trash-card">
+            <summary>
+              <strong>{name}</strong>
+              <span><b className="memo-tag">{trashDaysLeft(m.deletedAt)}일 남음</b> {rest.filter(Boolean).join(', ')}</span>
+            </summary>
+            <p>{rest.join('\n').trim() || '제목만 있는 메모입니다.'}</p>
+            <div>
+              <button onClick={() => onRestore(m.id)}>되살리기</button>
+              <button className="memo-erase" onClick={() => erase([m.id], `‘${name}’ 메모를 완전히 지울까요?`)}>완전히 지우기</button>
+            </div>
+          </details>
+        );
+      })}
+      {memos.length > 1 && (
+        <button className="memo-trash-link memo-erase" onClick={() => erase(memos.map(m => m.id), `휴지통의 메모 ${memos.length}개를 모두 완전히 지울까요?`)}>휴지통 비우기</button>
+      )}
+    </section>
+  );
 }
 
 function DateSheet({ today, line, value, onPick, onClose }) {

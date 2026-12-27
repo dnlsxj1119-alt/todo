@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useResyncTick } from './useResyncTick';
+import { isBlank, trashCutoff } from '../utils/memoRules';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 
 // ✏️ 메모 (memos 테이블). 메모는 적은 글이 사라지면 안 되므로 다른 훅보다 저장을 조심한다:
@@ -22,6 +23,7 @@ function toLocal(row) {
     reviewedOn: row.reviewed_on ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deletedAt: row.deleted_at, // 값이 있으면 휴지통
   };
 }
 
@@ -39,6 +41,7 @@ function toRow(m, userId) {
     reviewed_on: m.reviewedOn,
     created_at: m.createdAt,
     updated_at: m.updatedAt,
+    ...(m.deletedAt === undefined ? {} : { deleted_at: m.deletedAt }),
   };
 }
 
@@ -49,11 +52,12 @@ function isMissingTableError(error) {
   return /memos/.test(msg) && /(does not exist|relation|schema)/i.test(msg);
 }
 
+const HOUR = 3600000;
 const backupKey = userId => `memoPending:${userId}`;
 
 export function useMemos(userId) {
   const resync = useResyncTick();
-  const [memos, setMemos] = useState([]);
+  const [all, setAll] = useState([]);                // 휴지통에 있는 것까지
   const [ready, setReady] = useState(true);          // false = 테이블이 아직 없음
   const [loaded, setLoaded] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -61,12 +65,13 @@ export function useMemos(userId) {
   const pending = useRef(new Set());  // 아직 서버에 못 올린 메모 id
   const busy = useRef(new Set());     // 지금 올리는 중인 메모 id
   const deleted = useRef(new Set());  // 지운 메모 id (늦게 도착한 옛 응답이 되살리지 않게)
+  const swept = useRef(false);        // 앱을 연 뒤 빈 메모를 한 번 치웠는지
   const sent = useRef(new Set());     // 내가 보낸 저장 시각 — 실시간으로 되돌아온 내 변경은 무시한다
 
   // ref 와 state 를 같이 바꾼다. 연달아 고칠 때 렌더를 기다리지 않고 최신 값을 읽으려고.
   const apply = useCallback((fn) => {
     ref.current = fn(ref.current);
-    setMemos(ref.current);
+    setAll(ref.current);
   }, []);
 
   const backup = useCallback(() => {
@@ -115,6 +120,7 @@ export function useMemos(userId) {
     try { left = JSON.parse(readStored(backupKey(userId)) ?? '[]'); } catch { /* 깨진 값은 버린다 */ }
     left.forEach(m => pending.current.add(m.id));
     apply(() => left);
+    swept.current = false;
     setLoaded(false);
   }, [userId, apply]);
 
@@ -135,9 +141,20 @@ export function useMemos(userId) {
         if (data) {
           setReady(true);
           const mine = id => pending.current.has(id) || busy.current.has(id);
+          // 치울 것: 휴지통에서 30일이 지난 메모, 그리고 비운 채 앱을 닫아 남은 빈 메모(처음 열 때만 — 지금 쓰는 중일 수 있어서).
+          // 다른 기기에서 그사이 되살리거나 글을 적었으면 지우지 않게 서버에서 조건을 한 번 더 본다.
+          const cutoff = trashCutoff();
+          const expired = data.filter(r => !mine(r.id) && r.deleted_at && Date.parse(r.deleted_at) < Date.parse(cutoff));
+          const blank = swept.current ? [] : data.filter(r => !mine(r.id) && !r.deleted_at
+            && Array.isArray(r.lines) && isBlank(r.lines) && Date.now() - Date.parse(r.updated_at) > HOUR);
+          swept.current = true;
+          const report = ({ error: e }) => { if (e) console.error('[memos sweep]', e); };
+          if (expired.length) supabase.from('memos').delete().eq('user_id', userId).lt('deleted_at', cutoff).then(report);
+          blank.forEach(r => supabase.from('memos').delete().eq('id', r.id).eq('updated_at', r.updated_at).then(report));
+          const gone = new Set([...expired, ...blank].map(r => r.id));
           apply(prev => [
             ...prev.filter(m => mine(m.id)),
-            ...data.filter(r => !mine(r.id) && !deleted.current.has(r.id)).map(toLocal),
+            ...data.filter(r => !gone.has(r.id) && !mine(r.id) && !deleted.current.has(r.id)).map(toLocal),
           ]);
         }
         setLoaded(true);
@@ -191,6 +208,7 @@ export function useMemos(userId) {
   // 렌더를 기다리지 않은 지금 값 (방금 저장한 줄을 바로 할일로 만들 때)
   const getMemo = useCallback(id => ref.current.find(m => m.id === id), []);
 
+  // 완전히 지운다. 보통의 삭제는 deletedAt 을 적어 휴지통으로 보내는 것
   const deleteMemo = useCallback(async (id) => {
     const snapshot = ref.current.find(m => m.id === id);
     if (!snapshot) return;
@@ -209,5 +227,9 @@ export function useMemos(userId) {
     }
   }, [apply, push, backup]);
 
-  return { memos, ready, loaded, saveFailed, retrySave, getMemo, addMemo, updateMemo, deleteMemo };
+  const memos = useMemo(() => all.filter(m => !m.deletedAt), [all]);
+  const trash = useMemo(() => all.filter(m => m.deletedAt)
+    .sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)), [all]);
+
+  return { memos, trash, ready, loaded, saveFailed, retrySave, getMemo, addMemo, updateMemo, deleteMemo };
 }
