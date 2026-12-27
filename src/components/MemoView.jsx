@@ -577,7 +577,8 @@ function MemoEditor({
           const linked = live?.itemId != null;
           const checked = linked ? live.c : line.c;
           const url = line.t.match(/https?:\/\/[^\s]+/)?.[0];
-          const canDate = line.t.trim() && (i > 0 || (memo.category === 'todo' && lines.length === 1));
+          // 체크 줄에만 — 책 요약 같은 글에 줄마다 달력 아이콘이 붙어 지저분했다 (사용자 지적)
+          const canDate = line.t.trim() && checked !== null;
           return (
             <div key={line.id} className={`memo-line ${i === 0 ? 'memo-line--title' : ''} ${checked ? 'memo-line--done' : ''}`}>
               {checked !== null && (
