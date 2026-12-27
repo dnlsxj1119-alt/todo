@@ -121,10 +121,10 @@ export function nextReview(memo, today) {
     : { reviewOn: null, reviewedOn: today };
 }
 
-// 할일은 줄마다 끝냈거나 날짜를 정해 달력에 있으면 다시 물을 필요가 없다.
+// 할일은 끝냈거나 날짜를 정해 달력에 있으면 다시 물을 필요가 없다. 메모 안의 체크박스는 보지 않는다.
 // lines 는 연결된 할일의 완료·날짜까지 합친 값(resolveLines)이어야 한다.
 export function isSettled(memo) {
-  const tasks = memo.lines.filter(l => l.c !== null);
+  const tasks = memo.lines.filter(l => l.itemId != null);
   return memo.category === 'todo' && tasks.length > 0 && tasks.every(l => l.c || l.date);
 }
 

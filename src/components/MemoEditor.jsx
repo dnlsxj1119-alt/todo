@@ -190,7 +190,10 @@ export default function MemoEditor({
   const [active, setActive] = useState(() => new Set());
 
   const live = new Map(memo.lines.map(l => [l.id, l]));
-  for (const l of memo.lines) if (l.itemId != null) links.current.set(l.id, l.itemId);
+  for (const l of memo.lines) {
+    if (l.itemId != null) links.current.set(l.id, l.itemId);
+    else links.current.delete(l.id); // 분류를 바꿔 할일에서 뺀 줄
+  }
   const latest = useRef(null);
   latest.current = { memo, live, today, linking, onSave, onLeave, onRenameItem, onToggleItem, onPickLineDate, say };
 
@@ -389,9 +392,20 @@ export default function MemoEditor({
   // 다른 기기·달력에서 바뀐 글은 적고 있지 않을 때만 받아들인다
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || dirty.current || focused) return;
+    if (!view || dirty.current) return;
     const doc = linesToDoc(memo.lines);
-    if (doc.eq(view.state.doc)) return;
+    const now = view.state.doc;
+    if (doc.eq(now)) return;
+    if (focused) {
+      // 적는 중이라도 글이 그대로면 체크 여부만 맞춘다 (사파리는 분류 버튼을 눌러도 커서가 글에 남는다)
+      const same = doc.childCount === now.childCount
+        && rows(doc).every(({ node, index }) => node.attrs.id === now.child(index).attrs.id && node.content.eq(now.child(index).content));
+      if (!same) return;
+      const tr = view.state.tr.setMeta('fromOutside', true).setMeta('addToHistory', false);
+      rows(now).forEach(({ pos, index }) => tr.setNodeAttribute(pos, 'c', doc.child(index).attrs.c));
+      view.dispatch(tr);
+      return;
+    }
     view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content)
       .setMeta('fromOutside', true).setMeta('addToHistory', false));
     setText(memo.lines.map(l => l.t).join('\n'));

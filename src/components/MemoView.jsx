@@ -10,14 +10,14 @@ import {
 } from '../utils/memoRules';
 
 // ✏️ 메모 — 앱을 열면 바로 적고, 규칙으로 나뉘고, 지난 메모가 하루 3개까지 다시 나온다.
-// 할일로 분류한 메모의 체크 줄(날짜 없으면 '미정')과, 날짜를 정한 줄은 items 에 할일로 만들어 연결한다.
+// 할일로 분류한 메모는 메모 하나가 할일 하나(제목, 날짜 없으면 '미정'). 체크 줄도 날짜를 정하면 따로 할일이 된다.
 // 메모·줄을 지워도 할일은 지우지 않는다.
 
 const CAT_ENTRIES = Object.entries(MEMO_CATS);
 const PICKABLE = CAT_ENTRIES.filter(([k]) => k !== 'none');
 const newLine = (t = '', c = null) => ({ id: crypto.randomUUID(), t, c, itemId: null });
-// 할일 메모의 줄을 체크리스트로. 여러 줄이면 첫 줄은 제목('이번 주 할 것'), 나머지가 할일
-const asTasks = lines => lines.map((l, i) => (!l.t || l.c !== null || l.g != null || (i === 0 && lines.length > 1)) ? l : { ...l, c: false });
+// 할일 메모가 목록에 올라갈 때 대표가 되는 줄 — 글이 있는 첫 줄(보통 제목)
+const mainLine = lines => lines.find(l => l.t.trim() && l.g == null);
 
 export default function MemoView({ userId, store, items, onAddItem, onUpdateItem, onToggleItem, onDeleteItem, onMoveItem }) {
   const { memos, trash, ready, loaded, saveFailed, retrySave, getMemo, addMemo, updateMemo, deleteMemo } = store;
@@ -73,14 +73,31 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
     return ids;
   };
 
-  // 할일 메모의 체크 줄은 전부 진짜 할일로 만든다 (사용자: "할일로 누른 건 백로그로 가게").
-  // itemId 가 이미 있으면 건너뛴다 — 목록에서 지운 할일을 메모가 되살리지 않게, 저장된 원본으로 본다.
-  const linkTasks = (memoId) => {
+  // 할일 메모는 메모 하나를 할일 하나로 만든다. 처음엔 줄마다 만들었는데 너무 많아졌다 (사용자 요청).
+  // 이미 연결된 줄이 있으면 새로 만들지 않는다 — 목록에서 지운 할일이나 예전에 줄마다 만든 메모 때문에. 저장된 원본으로 본다.
+  const linkTask = async (memoId, fresh = false) => {
     const memo = getMemo(memoId);
-    if (memo?.category !== 'todo' || memo.deletedAt) return Promise.resolve([]);
-    return linkLines(memoId, memo.lines
-      .filter(l => l.c !== null && l.t.trim() && l.itemId == null)
-      .map(line => ({ line, date: (!line.c && readMemoDate(line.t, today)) || '' })));
+    if (memo?.category !== 'todo' || memo.deletedAt) return;
+    if (!fresh && memo.lines.some(l => l.itemId != null)) return;
+    const line = mainLine(memo.lines);
+    if (!line || line.itemId != null) return;
+    const date = readMemoDate(line.t, today) || '';
+    const [id] = await linkLines(memoId, [{ line, date }]);
+    if (id == null) return;
+    if (getMemo(memoId)?.category !== 'todo') { unlinkTasks(memoId, [id]); return; } // 만드는 사이에 분류를 바꿨다
+    return { id, text: date ? `달력 ${shortDate(date, today)}에 할일로 넣었습니다` : '할일 목록의 미정에 넣었습니다' };
+  };
+
+  // 메모의 할일을 목록에서 빼고 보통 줄로 돌린다
+  const latestItems = useRef(null);
+  latestItems.current = { onDeleteItem, itemsById };
+  const unlinkTasks = (memoId, ids) => {
+    const { itemsById: byId, onDeleteItem: remove } = latestItems.current;
+    updateMemo(memoId, m => ({
+      lines: m.lines.map(l => ids.includes(l.itemId)
+        ? { ...l, itemId: null, c: l !== mainLine(m.lines) && byId.get(l.itemId)?.completed ? true : null } : l),
+    }));
+    ids.forEach(id => remove(id));
   };
 
   // picked: 사용자가 누른 분류. 안 눌렀으면 'none'(미분류)
@@ -89,20 +106,14 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
     const category = picked;
     const auto = category === 'none' || category === rec.category;
     const why = auto && category !== 'none' ? rec.why : '';
-    let lines = text.split('\n').map(t => newLine(t.trim()));
-    if (category === 'todo') lines = asTasks(lines);
+    const lines = text.split('\n').map(t => newLine(t.trim()));
     const memo = addMemo({ lines, category, why, auto, ...firstReview(category, today) });
     setFilter('');
     setQuery('');
     if (wide) setOpenId(memo.id);
     say(category === 'none' ? '미분류로 저장했습니다' : `${MEMO_CATS[category]}에 저장했습니다`);
-    const made = await linkTasks(memo.id);
-    if (made.length) say(madeText(lines, made.length));
-  };
-  const madeText = (lines, count) => {
-    const dates = lines.filter(l => l.c === false).map(l => readMemoDate(l.t, today));
-    if (count === 1) return dates[0] ? `달력 ${shortDate(dates[0], today)}에 할일로 넣었습니다` : '할일 목록의 미정에 넣었습니다';
-    return `할일 ${count}개를 ${dates.every(Boolean) ? '달력' : dates.some(Boolean) ? '달력과 미정' : '할일 목록의 미정'}에 넣었습니다`;
+    const made = await linkTask(memo.id);
+    if (made) say(made.text);
   };
 
   const review = (memo, action, days) => {
@@ -118,31 +129,41 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
         : '그만 보여 드립니다. 메모는 그대로 남아 있습니다', undo);
   };
 
-  const latestDelete = useRef(onDeleteItem);
-  latestDelete.current = onDeleteItem;
   const changeCategory = (memo, category) => {
     if (category === memo.category) return;
     const { category: c, auto, why, reviewStep, reviewOn } = memo;
     const rec = classifyMemo(memo.lines.map(l => l.t).join('\n'), learned);
     const asRecommended = category === 'none' || category === rec.category;
     const before = memos.find(m => m.id === memo.id).lines;
-    updateMemo(memo.id, m => ({
+    // 할일에서 다른 분류로 바꾸면 목록에서도 뺀다. 예전에 줄마다 만든 메모는 그 할일을 모두 뺀다
+    const main = mainLine(before);
+    const linkedIds = c !== 'todo' ? [] : main?.itemId != null ? [main.itemId] : before.map(l => l.itemId).filter(id => id != null);
+    const removed = linkedIds.map(id => itemsById.get(id)).filter(Boolean);
+    updateMemo(memo.id, {
       category, auto: asRecommended, why: asRecommended && category !== 'none' ? rec.why : '',
-      lines: category === 'todo' ? asTasks(m.lines) : m.lines,
       ...firstReview(category, today),
-    }));
+    });
+    if (linkedIds.length) unlinkTasks(memo.id, linkedIds);
     const learns = !asRecommended && memoWords(memo.lines[0]?.t).length > 0;
-    const leftBehind = c === 'todo' && memo.lines.some(l => l.itemId != null);
-    const text = `${catRo(category)} 바꿨습니다${leftBehind ? '. 만들어 둔 할일은 남아 있습니다' : learns ? '. 다음 추천에 반영합니다' : ''}`;
-    const making = linkTasks(memo.id);
-    // 되돌리면 이번에 만든 할일도 함께 없앤다
+    const text = removed.length ? `${catRo(category)} 바꾸고 할일 목록에서 뺐습니다`
+      : `${catRo(category)} 바꿨습니다${learns ? '. 다음 추천에 반영합니다' : ''}`;
+    const making = category === 'todo' ? linkTask(memo.id, true) : Promise.resolve();
+    // 되돌리면 이번에 만든 할일은 없애고, 뺀 할일은 다시 만든다
     const undo = async () => {
       const made = await making;
-      updateMemo(memo.id, { category: c, auto, why, reviewStep, reviewOn, lines: before });
-      made.forEach(id => latestDelete.current(id));
+      const again = new Map();
+      for (const { id, ...item } of removed) {
+        const back = await onAddItem(item);
+        if (back) again.set(id, back.id);
+      }
+      updateMemo(memo.id, {
+        category: c, auto, why, reviewStep, reviewOn,
+        lines: before.map(l => again.has(l.itemId) ? { ...l, itemId: again.get(l.itemId) } : l),
+      });
+      if (made) latestItems.current.onDeleteItem(made.id);
     };
     say(text, undo);
-    making.then((made) => { if (made.length) say(madeText(getMemo(memo.id)?.lines ?? [], made.length), undo); });
+    making.then((made) => { if (made) say(made.text, undo); });
   };
 
   const removeMemo = (id) => {
@@ -234,7 +255,7 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
           <MemoEditor key={open.id} memo={open} today={today} linking={linking} learned={learned}
             onBack={() => setOpenId(null)}
             onSave={updateMemo}
-            onLeave={() => linkTasks(open.id)}
+            onLeave={() => linkTask(open.id)}
             onRenameItem={(id, title) => onUpdateItem(id, { title })}
             onToggleItem={onToggleItem}
             onCategory={k => changeCategory(open, k)}
@@ -269,7 +290,7 @@ function QuickInput({ userId, disabled, autoFocus, learned, today, onSave }) {
   const trimmed = text.trim();
   const rec = classifyMemo(trimmed, learned);
   const hasRec = rec.category !== 'none';
-  const date = picked === 'todo' && !trimmed.includes('\n') ? readMemoDate(trimmed, today) : null;
+  const date = picked === 'todo' ? readMemoDate(trimmed.split('\n')[0], today) : null;
   const pick = k => setPicked(p => p === k ? null : k);
   // 추천이 아닌 분류를 골라 둔 상태면 접혀 있어도 무엇을 골랐는지 보여야 한다
   const shown = choosing ? PICKABLE
