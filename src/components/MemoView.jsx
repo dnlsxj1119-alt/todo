@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useDayKeys } from '../hooks/useDayKeys';
 import { addDays, toDateString } from '../utils/dateUtils';
 import MemoEditor from './MemoEditor';
+import { Icon } from './MemoIcons';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import {
   MEMO_CATS, catRo, buildLearned, classifyMemo, memoWords, readMemoDate,
@@ -170,10 +171,11 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
     const memo = memos.find(m => m.id === id);
     if (!memo) return;
     const linked = resolved.find(m => m.id === id).lines.some(l => l.itemId != null);
+    const wasOpen = id === openedId; // 목록에서 밀어서 지울 때는 열어 둔 다른 메모를 닫지 않는다
     updateMemo(id, { deletedAt: new Date().toISOString() });
-    setOpenId(null);
+    if (wasOpen) setOpenId(null);
     say(linked ? '휴지통으로 옮겼습니다. 만들어 둔 할일은 남아 있습니다' : '휴지통으로 옮겼습니다',
-      () => { updateMemo(id, { deletedAt: null }); setOpenId(id); });
+      () => { updateMemo(id, { deletedAt: null }); if (wasOpen) setOpenId(id); });
   };
 
   // 비운 메모는 나갈 때 알아서 치운다 (사용자 요청). 열 때 글이 있었으면 그 글째로 휴지통에 넣어 되살릴 수 있게 한다
@@ -243,7 +245,8 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
         <input className="memo-search" type="search" placeholder="검색" aria-label="메모 검색"
           value={query} onChange={e => setQuery(e.target.value)} />
         <MemoList memos={resolved} filter={filter} query={query} today={today}
-          openId={open?.id} loaded={loaded} onOpen={setOpenId} />
+          openId={open?.id} loaded={loaded} onOpen={setOpenId}
+          onPin={m => updateMemo(m.id, { pinned: !m.pinned })} onDelete={removeMemo} />
         {trash.length > 0 && (
           <button className="memo-trash-link" onClick={() => setInTrash(true)}>휴지통 <span>{trash.length}</span></button>
         )}
@@ -370,7 +373,14 @@ function ReviewCard({ seen, queue, today, onOpen, onAction }) {
   );
 }
 
-function MemoList({ memos, filter, query, today, openId, loaded, onOpen }) {
+function MemoList({ memos, filter, query, today, openId, loaded, onOpen, onPin, onDelete }) {
+  const [swiped, setSwiped] = useState(null); // 옆으로 밀어 버튼이 나온 메모 id — 한 번에 하나만
+  useEffect(() => {
+    if (!swiped) return;
+    const close = e => { if (!e.target.closest?.('.memo-swipe--open')) setSwiped(null); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [swiped]);
   const q = query.trim().toLowerCase();
   const shown = memos.filter(m => (!filter || m.category === filter)
     && (!q || m.lines.some(l => l.t.toLowerCase().includes(q))));
@@ -392,15 +402,69 @@ function MemoList({ memos, filter, query, today, openId, loaded, onOpen }) {
         <h2>{g}</h2>
         <div className="memo-cards">
           {rows.map(m => (
-            <button key={m.id} className={`memo-card ${m.id === openId ? 'memo-card--open' : ''}`} onClick={() => onOpen(m.id)}>
-              <strong>{m.lines[0]?.t || '제목 없음'}</strong>
-              <span><b className="memo-tag">{MEMO_CATS[m.category]}</b> {m.lines.slice(1).map(l => l.t).filter(Boolean).join(', ')}</span>
-            </button>
+            <SwipeCard key={m.id} memo={m} current={m.id === openId} swiped={m.id === swiped}
+              onSwipe={on => setSwiped(on ? m.id : null)} onOpen={onOpen} onPin={onPin} onDelete={onDelete} />
           ))}
         </div>
       </div>
     );
   });
+}
+
+// 왼쪽으로 밀면 고정·삭제가 나온다 (사용자 요청). 카드를 통째로 밀면 짧은 제목이 가려져서 글은 두고 버튼만 들어온다.
+// 세로로 움직이면 목록 스크롤에 맡긴다(CSS touch-action).
+const SWIPE_W = 144; // App.css .memo-swipe-acts 너비와 같다
+function SwipeCard({ memo, current, swiped, onSwipe, onOpen, onPin, onDelete }) {
+  const [drag, setDrag] = useState(null); // 끄는 중인 만큼(px, 왼쪽이 음수)
+  const start = useRef(null);
+  const dragged = useRef(false); // 끌고 난 뒤 따라오는 click 으로 메모가 열리지 않게
+  const rest = swiped ? -SWIPE_W : 0;
+
+  const down = (e) => {
+    dragged.current = false;
+    start.current = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+  };
+  const move = (e) => {
+    if (!start.current) return;
+    const dx = e.clientX - start.current.x;
+    if (!dragged.current) {
+      const dy = Math.abs(e.clientY - start.current.y);
+      if (Math.max(Math.abs(dx), dy) < 8) return;
+      if (dy >= Math.abs(dx)) { start.current = null; return; }
+      dragged.current = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    setDrag(Math.min(0, Math.max(-SWIPE_W, rest + dx)));
+  };
+  const end = (e) => {
+    if (start.current && dragged.current && e.type === 'pointerup') {
+      const dx = e.clientX - start.current.x;
+      if (Math.abs(dx) > 40) onSwipe(dx < 0);
+    }
+    start.current = null;
+    setDrag(null);
+  };
+  const act = run => () => { onSwipe(false); run(); };
+  const x = drag ?? rest;
+  const transition = drag != null ? 'none' : undefined;
+  return (
+    <div className={`memo-swipe ${swiped ? 'memo-swipe--open' : ''}`}>
+      <div className="memo-swipe-acts" inert={!swiped} style={{ transform: `translateX(${SWIPE_W + x}px)`, transition }}>
+        <button onClick={act(() => onPin(memo))}><Icon name="pin" />{memo.pinned ? '고정 해제' : '고정'}</button>
+        <button className="memo-swipe-del" onClick={act(() => onDelete(memo.id))}><Icon name="trash" />삭제</button>
+      </div>
+      <button className={`memo-card ${current ? 'memo-card--open' : ''}`}
+        style={{ paddingRight: 14 - x, transition }}
+        onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+        onClick={() => {
+          if (dragged.current) { dragged.current = false; return; }
+          if (swiped) onSwipe(false); else onOpen(memo.id);
+        }}>
+        <strong>{memo.lines[0]?.t || '제목 없음'}</strong>
+        <span><b className="memo-tag">{MEMO_CATS[memo.category]}</b> {memo.lines.slice(1).map(l => l.t).filter(Boolean).join(', ')}</span>
+      </button>
+    </div>
+  );
 }
 
 function Trash({ memos, itemsById, onBack, onRestore, onErase }) {

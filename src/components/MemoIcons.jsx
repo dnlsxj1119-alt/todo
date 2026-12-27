@@ -5,13 +5,16 @@ const PATHS = {
   pin: <path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7" />,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
 };
+export function Icon({ name }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{PATHS[name]}</svg>
+  );
+}
 export function IconBtn({ name, label, active, children, ...rest }) {
   return (
     <button type="button" className={`memo-icon-btn ${active ? 'memo-icon-btn--on' : ''}`} title={label} aria-label={label} {...rest}>
-      {children ?? (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{PATHS[name]}</svg>
-      )}
+      {children ?? <Icon name={name} />}
     </button>
   );
 }
