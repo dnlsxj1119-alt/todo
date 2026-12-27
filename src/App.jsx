@@ -24,9 +24,11 @@ import { useHabits } from './hooks/useHabits';
 import { useMonthlyGoals } from './hooks/useMonthlyGoals';
 import { useGoals } from './hooks/useGoals';
 import { useBirthdays } from './hooks/useBirthdays';
+import { useMemos } from './hooks/useMemos';
 import { useDailyReflections } from './hooks/useDailyReflections';
 import { getWeekStart, toDateString, getMonthKey, addDays, getTimeSlotFromTime, SLOT_START_H, shiftTimes } from './utils/dateUtils';
 import { readStored, writeStored } from './utils/safeStorage';
+import MemoView from './components/MemoView';
 import CalendarView from './components/CalendarView';
 import WeeklyView from './components/WeeklyView';
 import ListView from './components/ListView';
@@ -62,7 +64,15 @@ function SidebarToggleIcon() {
 }
 
 const ACTIVE_TAB_KEY = 'activeTab';
-const TAB_KEYS = ['calendar', 'week', 'list', 'habits', 'goals', 'reflection'];
+const TAB_KEYS = ['memo', 'calendar', 'week', 'list', 'habits', 'goals', 'reflection'];
+
+const OPENED_KEY = 'flowOpened';
+function isFreshOpen() {
+  try { return !sessionStorage.getItem(OPENED_KEY); } catch { return false; }
+}
+function markOpened() {
+  try { sessionStorage.setItem(OPENED_KEY, '1'); } catch { /* 저장이 막힌 브라우저 — 보던 탭을 연다 */ }
+}
 
 export default function App() {
   const { user, loading: authLoading, signInWithGoogle, signInWithEmail, signUpWithEmail, signOut } = useAuth();
@@ -70,9 +80,13 @@ export default function App() {
   // 습관·목록을 보다가 새로고침하면 매번 다시 찾아 들어가야 했다 (사용자 요청).
   // 꺼 둔 탭(면접 준비 등)의 옛 값이 남아 있으면 빈 화면이 되므로 지금 있는 탭만 받는다.
   const [activeTab, setActiveTab] = useState(() => {
+    // 앱을 새로 열 때는 메모부터 — 생각났을 때 바로 적으려고 (사용자 요청).
+    // 새로고침은 보던 탭 그대로. sessionStorage 는 새로고침엔 남고 새로 열면 비어서 둘을 가른다.
+    if (isFreshOpen()) return 'memo';
     const saved = readStored(ACTIVE_TAB_KEY);
-    return TAB_KEYS.includes(saved) ? saved : 'calendar';
+    return TAB_KEYS.includes(saved) ? saved : 'memo';
   });
+  useEffect(markOpened, []);
   useEffect(() => { writeStored(ACTIVE_TAB_KEY, activeTab); }, [activeTab]);
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [currentWeek, setCurrentWeek] = useState(() => getWeekStart(new Date()));
@@ -149,6 +163,7 @@ export default function App() {
   const { getForMonth: getMonthlyGoal, updateNotes: updateGoalNotes, addItem: addGoalItem, toggleItem: toggleGoalItem, deleteItem: deleteGoalItem, editItem: editGoalItem, reorderItems: reorderGoalItems } = useMonthlyGoals(userId);
   const { goals, ready: goalsReady, addGoal, updateGoal, deleteGoal, setGoalDone } = useGoals(userId);
   const { birthdays, ready: birthdaysReady, addBirthdays, updateBirthday, deleteBirthday } = useBirthdays(userId);
+  const memoStore = useMemos(userId);
   const openBirthdays = useCallback(() => setBirthdayModalOpen(true), []);
   const closeBirthdays = useCallback(() => setBirthdayModalOpen(false), []);
 
@@ -293,6 +308,14 @@ export default function App() {
 
         {/* Nav */}
         <nav className="sidebar-nav">
+          <button
+            className={`nav-item ${activeTab === 'memo' ? 'nav-item--active' : ''}`}
+            onClick={() => setActiveTab('memo')}
+            title="메모"
+          >
+            <span className="nav-icon">✏️</span>
+            <span className="nav-label">메모</span>
+          </button>
           <button
             className={`nav-item ${activeTab === 'calendar' ? 'nav-item--active' : ''}`}
             onClick={() => setActiveTab('calendar')}
@@ -443,7 +466,19 @@ export default function App() {
       {/* Main */}
       <main className="main-content">
         <ErrorBoundary key={activeTab}>
-        {activeTab === 'calendar' ? (
+        {activeTab === 'memo' ? (
+          <MemoView
+            key={userId}
+            userId={userId}
+            store={memoStore}
+            items={items}
+            onAddItem={addItem}
+            onUpdateItem={updateItem}
+            onToggleItem={toggleComplete}
+            onDeleteItem={deleteItem}
+            onMoveItem={moveItemTo}
+          />
+        ) : activeTab === 'calendar' ? (
           <CalendarView
             currentMonth={currentMonth}
             setCurrentMonth={setCurrentMonth}

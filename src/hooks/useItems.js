@@ -180,6 +180,7 @@ export function useItems(userId) {
     return () => supabase.removeChannel(channel);
   }, [userId]);
 
+  // 저장된 항목을 돌려준다(실패하면 undefined) — 메모 줄과 연결할 때 id 가 필요하다
   const addItem = useCallback(async (data) => {
     const slot = data.timeSlot || (data.time ? getTimeSlotFromTime(data.time) : 'morning');
     const synced = await applyGoogleSync(userId, null, { ...data, timeSlot: slot });
@@ -196,6 +197,7 @@ export function useItems(userId) {
     }
     if (inserted) {
       setItems(prev => prev.some(i => i.id === inserted.id) ? prev : [...prev, toLocal(inserted)]);
+      return toLocal(inserted);
     }
   }, [userId]);
 
