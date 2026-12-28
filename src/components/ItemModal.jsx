@@ -207,7 +207,7 @@ export default function ItemModal({ item, defaultDate, defaultSlot, defaultType,
 
   const slotHintText = () => {
     if (!startSlot) return null;
-    if (form.type !== 'todo' && span > 1 && endSlot) {
+    if (!(form.type === 'todo' && form.dueDate > form.date) && span > 1 && endSlot) {
       return `${startSlot.emoji} ${startSlot.label} → ${endSlot.emoji} ${endSlot.label} (${span}개 행에 걸쳐 표시)`;
     }
     return `${startSlot.emoji} ${startSlot.label} (${startSlot.range}) 행에 표시${!form.time ? ' — 시간 입력 시 자동 설정' : ''}`;

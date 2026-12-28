@@ -157,6 +157,23 @@ function WeekCard({ item, onItemClick, onToggle, onDragStart, cardStyle, isConti
   );
 }
 
+// 시작~종료 시간이 다 있는 할일은 일정처럼 그 시간만큼 길게 그린다.
+// (예전엔 08:00–17:00 할일도 시작 칸에 짧은 카드로만 쌓여 언제까지인지 안 보였다)
+// 자정을 넘기는 할일은 다음 날 칸에 이어 그리지 않으므로 제외.
+const isRangedTodo = (i) =>
+  i.type === 'todo' && !!i.time && !!i.endTime && i.endTime > i.time
+  && !(i.endDate && i.endDate > i.date) && !isSpanTodo(i);
+
+// 할일의 timeSlot 은 'all' 로 저장되므로, 위치를 계산할 땐 시간에서 구한 시간대로 바꿔 넘긴다
+const asTimed = (i) => ({ ...i, type: 'schedule', timeSlot: getTimeSlotFromTime(i.time) });
+
+// 시작 시간만 있는 할일이 긴 할일과 같은 칸에 있을 때의 카드 높이 (제목 + 시간 줄)
+const POINT_TODO_PX = 48;
+function todoCardStyle(item, span, slotKey) {
+  const style = getCardStyle(asTimed(item), span, slotKey);
+  return isRangedTodo(item) ? style : { ...style, height: Math.min(style.height, POINT_TODO_PX) };
+}
+
 // 각 날짜×슬롯의 span 수와 covered 여부를 미리 계산.
 // 같은 날 안에서 스패닝 이벤트 두 개가 맞닿아 있으면(예: 아침~점심, 점심~저녁)
 // 두 구간을 하나로 합쳐야 뒤 이벤트가 앞 이벤트의 칸 안에서 잘리지 않는다.
@@ -166,8 +183,9 @@ function useSpanData(items) {
     const covered = new Set();
     const rangesByDate = {};
 
-    items.forEach(item => {
-      if (!item.time || item.type === 'todo') return;
+    items.forEach(raw => {
+      if (!raw.time || (raw.type === 'todo' && !isRangedTodo(raw))) return;
+      const item = raw.type === 'todo' ? asTimed(raw) : raw;
       // 다일 이벤트: 시작일에서 그날 마지막 줄(저녁)까지 span
       const endSlot = (item.endDate && item.endDate > item.date)
         ? TIME_SLOT_ORDER[TIME_SLOT_ORDER.length - 1]
@@ -363,8 +381,11 @@ export default function WeeklyView({
     // 스패닝 셀에 가려진 아래 슬롯의 할일(todo)은 위치 스타일이 없어 셀 상단으로 밀리므로
     // 슬롯 높이 + 시작 시각만큼 오프셋을 줘서 실제 시간대 위치에 배치한다.
     const spannedTodoGroups = [];
+    const startIdx = TIME_SLOT_ORDER.indexOf(slotKey);
+    // 긴 할일이 있는 칸에서는 시작 시간만 있는 할일도 제 시각 자리에 놓는다 (안 그러면 맨 위에 겹친다)
+    const placeTodosByTime = slotKey !== 'all' && TIME_SLOT_ORDER.slice(startIdx, startIdx + span)
+      .some(s => getItemsForCell(ds, s).some(i => isRangedTodo(i) && (!filterType || i.type === filterType)));
     if (span > 1) {
-      const startIdx = TIME_SLOT_ORDER.indexOf(slotKey);
       let slotTop = SLOT_HEIGHTS[slotKey] + 1;
       // 여러 날에 걸친 일정은 모든 슬롯에서 '이어짐'으로 잡히므로, 스팬 셀에 슬롯 수만큼
       // 중복 추가되어 카드가 겹쳐 그려지고 React key 도 중복됐다 → id 기준으로 한 번만 담는다.
@@ -373,10 +394,10 @@ export default function WeeklyView({
         const nextSlot = TIME_SLOT_ORDER[startIdx + i];
         const extra = getItemsForCell(ds, nextSlot).filter(x => !filterType || x.type === filterType);
         // 스케줄/교육 항목은 getCardStyle이 시간 기준으로 위치를 잡아준다
-        const extraCards = extra.filter(x => x.type !== 'todo' && !seenIds.has(x.id));
+        const extraCards = extra.filter(x => (x.type !== 'todo' || placeTodosByTime) && !seenIds.has(x.id));
         extraCards.forEach(x => seenIds.add(x.id));
         allItems = [...allItems, ...extraCards];
-        const todos = extra.filter(x => x.type === 'todo');
+        const todos = placeTodosByTime ? [] : extra.filter(x => x.type === 'todo');
         if (todos.length) {
           const minPx = Math.min(...todos.map(t => timeToSlotPx(t.time, nextSlot)));
           spannedTodoGroups.push({ top: slotTop + minPx, items: todos });
@@ -469,6 +490,8 @@ export default function WeeklyView({
                   cardStyle = getEndDayCardStyle(item, slotKey);
                 } else if (isContSlot) {
                   cardStyle = { position: 'absolute', top: 0, left: 4, right: 4, bottom: 0, opacity: 0.75 };
+                } else if (item.type === 'todo' && placeTodosByTime) {
+                  cardStyle = todoCardStyle(item, span, slotKey);
                 } else {
                   cardStyle = slotKey !== 'all' ? getCardStyle(item, span, slotKey) : {};
                 }
