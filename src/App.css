@@ -3387,8 +3387,12 @@ input, textarea, select { font-family: inherit; }
 
 .memo-quick { background: var(--surface); border: 1.5px solid #C9C5EE; border-radius: var(--radius-lg); padding: 12px 12px 8px; margin-bottom: 12px; }
 .memo-quick:focus-within { border-color: var(--purple-mid); }
-.memo-quick textarea { display: block; width: 100%; min-height: 48px; max-height: 200px; resize: none; field-sizing: content; border: 0; outline: 0; background: none; font-size: 16px; line-height: 24px; color: var(--text-primary); }
-.memo-quick textarea::placeholder, .memo-search::placeholder { color: #6B7190; }
+.memo-quick-doc { position: relative; min-height: 48px; max-height: 240px; overflow-y: auto; }
+.memo-quick-doc .memo-doc { min-height: 48px; padding: 0 0 6px; } /* 아래 6px: 체크박스의 넓힌 터치 영역이 스크롤바를 만들지 않게 */
+.memo-quick-doc .memo-line-text { padding: 0; }
+.memo-quick-doc :is(.memo-fold, .memo-check) { margin-top: 1px; }
+.memo-quick-doc--blank::before { content: '생각나는 대로 적기'; position: absolute; font-size: 16px; line-height: 24px; color: #6B7190; pointer-events: none; }
+.memo-search::placeholder { color: #6B7190; }
 .memo-quick-foot { display: flex; align-items: center; gap: 8px; }
 .memo-quick-foot p { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--text-secondary); }
 .memo-quick-foot b, .memo-tag { color: var(--purple-dark); font-weight: 600; }
@@ -3467,19 +3471,21 @@ input, textarea, select { font-family: inherit; }
 .memo-line-text u { text-underline-offset: 3px; }
 .memo-line-tail { flex: none; display: flex; gap: 6px; user-select: none; -webkit-user-select: none; }
 .memo-doc [hidden] { display: none; }
-.memo-line:first-child .memo-line-text { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: -0.02em; }
-.memo-line:first-child.memo-line--empty::before { content: '제목'; position: absolute; top: 4px; font-size: 24px; line-height: 32px; font-weight: 700; color: #A9AEC6; pointer-events: none; }
+.memo-lines .memo-line:first-child .memo-line-text { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: -0.02em; }
+.memo-lines .memo-line:first-child.memo-line--empty::before { content: '제목'; position: absolute; top: 4px; font-size: 24px; line-height: 32px; font-weight: 700; color: #A9AEC6; pointer-events: none; }
 .memo-line--done .memo-line-text { color: #737996; text-decoration: line-through; }
 .memo-line--hidden { display: none; }
+.memo-line--dragging { opacity: 0.35; }
+.memo-drop-mark { position: fixed; z-index: 220; height: 3px; border-radius: 2px; background: var(--purple-mid); pointer-events: none; }
 .memo-line--toggle .memo-line-text { font-weight: 600; }
-.memo-fold { position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 5px; border-radius: 6px; color: #737996; }
+.memo-fold { position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 5px; border-radius: 6px; color: #737996; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .memo-fold::after { content: ''; position: absolute; inset: -6px -10px; }
 .memo-fold svg { transition: transform 0.15s; }
 .memo-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 @media (hover: hover) { .memo-fold:hover { background: #E8EAF2; } }
 @media (prefers-reduced-motion: reduce) { .memo-fold svg { transition: none; } }
 .memo-check { position: relative; flex: none; width: 22px; height: 22px; margin-top: 5px; border-radius: 6px; border: 1.6px solid #A9AEC6; }
-.memo-line:first-child .memo-check { margin-top: 9px; }
+.memo-lines .memo-line:first-child .memo-check { margin-top: 9px; }
 .memo-check::after { content: ''; position: absolute; inset: -6px -10px; }
 .memo-check--on { background: var(--purple-mid); border-color: var(--purple-mid); }
 .memo-check--on::before { content: ''; position: absolute; left: 6.5px; top: 3px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(42deg); }

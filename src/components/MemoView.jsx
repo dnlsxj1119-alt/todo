@@ -1,8 +1,11 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useDayKeys } from '../hooks/useDayKeys';
 import { addDays, toDateString } from '../utils/dateUtils';
 import MemoEditor from './MemoEditor';
 import { Icon } from './MemoIcons';
+import { EditorState } from 'prosemirror-state';
+import { linesToDoc, docToLines } from '../utils/memoDoc';
+import { createMemoView } from '../utils/memoEditing';
 import { readStored, writeStored, removeStored } from '../utils/safeStorage';
 import {
   MEMO_CATS, catRo, buildLearned, classifyMemo, memoWords, readMemoDate,
@@ -17,6 +20,12 @@ import {
 const CAT_ENTRIES = Object.entries(MEMO_CATS);
 const PICKABLE = CAT_ENTRIES.filter(([k]) => k !== 'none');
 const newLine = (t = '', c = null) => ({ id: crypto.randomUUID(), t, c, itemId: null });
+const isPlain = l => l.c == null && l.g == null;
+// 카드에 보일 제목과 나머지. 체크박스·토글로 시작한 메모는 제목 줄이 비어 있어 글이 있는 첫 줄을 쓴다
+const cardText = (lines) => {
+  const [title = '제목 없음', ...rest] = lines.map(l => l.t).filter(t => t.trim());
+  return { title, rest };
+};
 // 할일 메모가 목록에 올라갈 때 대표가 되는 줄 — 글이 있는 첫 줄(보통 제목)
 const mainLine = lines => lines.find(l => l.t.trim() && l.g == null);
 
@@ -102,12 +111,14 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
   };
 
   // picked: 사용자가 누른 분류. 안 눌렀으면 'none'(미분류)
-  const quickSave = async (text, picked) => {
+  const quickSave = async (typed, picked) => {
+    const text = typed.map(l => l.t).join('\n').trim();
     const rec = classifyMemo(text, learned);
     const category = picked;
     const auto = category === 'none' || category === rec.category;
     const why = auto && category !== 'none' ? rec.why : '';
-    const lines = text.split('\n').map(t => newLine(t.trim()));
+    // 메모의 맨 윗줄은 제목이라 체크박스·토글이 될 수 없다 — 그걸로 시작했으면 빈 제목을 둔다
+    const lines = [...(isPlain(typed[0]) ? [] : [newLine()]), ...typed.map(l => ({ ...l, itemId: null }))];
     const memo = addMemo({ lines, category, why, auto, ...firstReview(category, today) });
     setFilter('');
     setQuery('');
@@ -283,13 +294,24 @@ export default function MemoView({ userId, store, items, onAddItem, onUpdateItem
   );
 }
 
+// 적다 만 글. 예전에 글상자로 적던 때의 것은 그냥 글이다
+function readDraft(stored) {
+  try {
+    const lines = JSON.parse(stored);
+    if (Array.isArray(lines) && lines.length && lines.every(l => typeof l?.t === 'string')) return lines;
+  } catch { /* 글로 읽는다 */ }
+  return (stored ?? '').split('\n').map(t => newLine(t));
+}
+
 function QuickInput({ userId, disabled, autoFocus, learned, today, onSave }) {
   // 적다가 앱이 닫혀도 남게 기기에 적어 둔다 (공유 브라우저라 계정별로)
   const key = `memoDraft:${userId}`;
-  const [text, setText] = useState(() => readStored(key) ?? '');
+  const [lines, setLines] = useState(() => readDraft(readStored(key)));
   const [picked, setPicked] = useState(null);   // 누른 분류. null = 미분류로 저장
   const [choosing, setChoosing] = useState(false); // '그 외'를 눌러 전체 분류를 펼친 상태
-  const box = useRef(null);
+  const host = useRef(null);
+  const viewRef = useRef(null);
+  const text = lines.map(l => l.t).join('\n');
   const trimmed = text.trim();
   const rec = classifyMemo(trimmed, learned);
   const hasRec = rec.category !== 'none';
@@ -299,25 +321,43 @@ function QuickInput({ userId, disabled, autoFocus, learned, today, onSave }) {
   const shown = choosing ? PICKABLE
     : PICKABLE.filter(([k]) => k === picked || (hasRec && k === rec.category));
 
-  const change = (v) => {
-    setText(v);
-    if (v) writeStored(key, v); else removeStored(key);
-  };
   const save = () => {
     if (!trimmed || disabled) return;
-    change('');
+    // 앞뒤 빈 줄은 뺀다
+    const blank = l => isPlain(l) && !l.t.trim();
+    const from = lines.findIndex(l => !blank(l));
+    const to = lines.findLastIndex(l => !blank(l));
+    const view = viewRef.current;
+    // 상태를 새로 만들어 되돌리기 기록도 비운다 — ⌘Z 로 저장한 글이 돌아와 두 번 저장되지 않게
+    view.updateState(EditorState.create({ doc: linesToDoc([]), plugins: view.state.plugins }));
+    removeStored(key);
+    setLines(docToLines(view.state.doc));
     setPicked(null);
     setChoosing(false);
-    onSave(trimmed, picked ?? 'none');
-    box.current?.focus();
+    onSave(lines.slice(from, to + 1), picked ?? 'none');
+    view.focus();
   };
+  const latest = useRef(null);
+  latest.current = { save, lines, today };
+  useLayoutEffect(() => {
+    const view = createMemoView(host.current, {
+      lines: latest.current.lines, first: 0, label: '새 메모',
+      info: () => ({ live: new Map(), linking: new Set(), today: latest.current.today }),
+      onModEnter: () => latest.current.save(),
+      onChange: (state, tr) => {
+        if (!tr.docChanged) return;
+        const next = docToLines(state.doc);
+        setLines(next);
+        if (next.length > 1 || next[0].t || !isPlain(next[0])) writeStored(key, JSON.stringify(next)); else removeStored(key);
+      },
+    });
+    viewRef.current = view;
+    if (autoFocus) view.focus();
+    return () => view.destroy();
+  }, [key, autoFocus]);
   return (
     <div className="memo-quick">
-      <textarea ref={box} rows={2} autoFocus={autoFocus} value={text} aria-label="새 메모"
-        placeholder="생각나는 대로 적기" onChange={e => change(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); save(); }
-        }} />
+      <div ref={host} className={`memo-quick-doc ${lines.length === 1 && !lines[0].t && isPlain(lines[0]) ? 'memo-quick-doc--blank' : ''}`} />
       {trimmed && (
         <div className="memo-chips memo-pick" role="group" aria-label="분류 고르기">
           {shown.map(([k, label]) => (
@@ -349,12 +389,13 @@ function ReviewCard({ seen, queue, today, onOpen, onAction }) {
   const [snoozing, setSnoozing] = useState(null); // '미루기'를 눌러 며칠 뒤인지 고르는 중인 메모 id
   if (!memo) return seen ? <p className="memo-review memo-review--end">오늘 다시 볼 메모를 모두 봤습니다.</p> : null;
   const written = toDateString(new Date(memo.createdAt));
+  const { title, rest } = cardText(memo.lines);
   return (
     <div className="memo-review">
       <h2>오늘 다시 볼 메모 <span>{seen + 1} / {seen + queue.length}</span></h2>
       <button className="memo-review-body" onClick={() => onOpen(memo.id)}>
-        <strong>{memo.lines[0]?.t || '제목 없음'}</strong>
-        <span className="memo-review-text">{memo.lines.slice(1).map(l => l.t).filter(Boolean).join(' ')}</span>
+        <strong>{title}</strong>
+        <span className="memo-review-text">{rest.join(' ')}</span>
         <span className="memo-tag">{MEMO_CATS[memo.category]}, {shortDate(written, today)}에 적음</span>
       </button>
       {snoozing === memo.id ? (
@@ -418,7 +459,8 @@ function SwipeCard({ memo, current, swiped, onSwipe, onOpen, onPin, onDelete }) 
   const [drag, setDrag] = useState(null); // 끄는 중인 만큼(px, 왼쪽이 음수)
   const start = useRef(null);
   const dragged = useRef(false); // 끌고 난 뒤 따라오는 click 으로 메모가 열리지 않게
-  const rest = swiped ? -SWIPE_W : 0;
+  const shift = swiped ? -SWIPE_W : 0;
+  const { title, rest } = cardText(memo.lines);
 
   const down = (e) => {
     dragged.current = false;
@@ -434,7 +476,7 @@ function SwipeCard({ memo, current, swiped, onSwipe, onOpen, onPin, onDelete }) 
       dragged.current = true;
       e.currentTarget.setPointerCapture(e.pointerId);
     }
-    setDrag(Math.min(0, Math.max(-SWIPE_W, rest + dx)));
+    setDrag(Math.min(0, Math.max(-SWIPE_W, shift + dx)));
   };
   const end = (e) => {
     if (start.current && dragged.current && e.type === 'pointerup') {
@@ -445,7 +487,7 @@ function SwipeCard({ memo, current, swiped, onSwipe, onOpen, onPin, onDelete }) 
     setDrag(null);
   };
   const act = run => () => { onSwipe(false); run(); };
-  const x = drag ?? rest;
+  const x = drag ?? shift;
   const transition = drag != null ? 'none' : undefined;
   return (
     <div className={`memo-swipe ${swiped ? 'memo-swipe--open' : ''}`}>
@@ -460,8 +502,8 @@ function SwipeCard({ memo, current, swiped, onSwipe, onOpen, onPin, onDelete }) 
           if (dragged.current) { dragged.current = false; return; }
           if (swiped) onSwipe(false); else onOpen(memo.id);
         }}>
-        <strong>{memo.lines[0]?.t || '제목 없음'}</strong>
-        <span><b className="memo-tag">{MEMO_CATS[memo.category]}</b> {memo.lines.slice(1).map(l => l.t).filter(Boolean).join(', ')}</span>
+        <strong>{title}</strong>
+        <span><b className="memo-tag">{MEMO_CATS[memo.category]}</b> {rest.join(', ')}</span>
       </button>
     </div>
   );
